@@ -448,7 +448,6 @@ fn render_completion_pager(
     let list = List::new(items)
         .block(
             Block::default()
-                .title(title)
                 .borders(Borders::ALL)
                 .border_set(skin.panel_border_set())
                 .border_style(selected_style)
@@ -457,6 +456,7 @@ fn render_completion_pager(
         .style(base_style);
     frame.render_widget(Clear, area);
     frame.render_widget(list, area);
+    render_border_title(frame, area, TitlePosition::TopLeft, &title);
 }
 
 fn root_areas(area: Rect, state: &AppState) -> [Rect; 4] {
@@ -873,22 +873,39 @@ fn fit_panel_topline_titles(titles: PanelToplineTitles, width: usize) -> PanelTo
     }
 }
 
-fn render_panel_topline_titles(frame: &mut Frame, area: Rect, titles: PanelToplineTitles) {
-    if area.height == 0 || area.width <= 2 {
+enum TitlePosition {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+}
+
+// Block titles size their rectangle with Line::width(), which misses the cell
+// Ratatui paints for halfwidth sound marks. Write directly over the styled border.
+fn render_border_title(frame: &mut Frame, area: Rect, position: TitlePosition, text: &str) {
+    if area.height == 0 || area.width <= 2 || text.is_empty() {
         return;
     }
+    let width = area.width - 2;
+    let left = area.x + 1;
+    let (x, y) = match position {
+        TitlePosition::TopLeft => (left, area.y),
+        TitlePosition::TopRight => {
+            let cells = terminal_width(text).min(usize::from(width)) as u16;
+            (area.right() - 1 - cells, area.y)
+        }
+        TitlePosition::BottomLeft if area.height > 1 => (left, area.bottom() - 1),
+        TitlePosition::BottomLeft => return,
+    };
+    let available = usize::from(area.right() - 1 - x);
+    frame
+        .buffer_mut()
+        .set_stringn(x, y, text, available, Style::default());
+}
 
-    // Block titles use Line::width(), which misses the extra cell Ratatui paints
-    // for halfwidth sound marks. Write into the fitted border cells directly.
-    let width = usize::from(area.width - 2);
-    let titles = fit_panel_topline_titles(titles, width);
-    let buffer = frame.buffer_mut();
-    buffer.set_stringn(area.x + 1, area.y, titles.path, width, Style::default());
-    if !titles.summary.is_empty() {
-        let summary_width = terminal_width(&titles.summary);
-        let x = area.right() - 1 - summary_width as u16;
-        buffer.set_stringn(x, area.y, titles.summary, summary_width, Style::default());
-    }
+fn render_panel_topline_titles(frame: &mut Frame, area: Rect, titles: PanelToplineTitles) {
+    let titles = fit_panel_topline_titles(titles, usize::from(area.width.saturating_sub(2)));
+    render_border_title(frame, area, TitlePosition::TopLeft, &titles.path);
+    render_border_title(frame, area, TitlePosition::TopRight, &titles.summary);
 }
 
 fn fit_single_line(text: impl AsRef<str>, width: usize) -> String {
@@ -1424,16 +1441,14 @@ fn render_info_panel(
     let source = &app.panels[source_id.index()];
     let title = format!("Info | {} panel selection", source_id.label());
     let block = Block::default()
-        .title(fit_single_line(
-            title,
-            area.width.saturating_sub(2) as usize,
-        ))
         .borders(Borders::ALL)
         .border_set(skin.panel_border_set())
         .border_style(skin.style("core", "_default_"))
         .style(skin.style("core", "_default_"));
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    let title = fit_single_line(title, usize::from(area.width.saturating_sub(2)));
+    render_border_title(frame, area, TitlePosition::TopLeft, &title);
 
     let mut rows = vec![
         format!("Directory: {}", source.cwd.to_string_lossy()),
@@ -1504,16 +1519,14 @@ fn render_quick_view_panel(
         surface_style = viewer_theme_surface_style().unwrap_or_default();
     }
     let block = Block::default()
-        .title(fit_single_line(
-            title,
-            area.width.saturating_sub(2) as usize,
-        ))
         .borders(Borders::ALL)
         .border_set(skin.panel_border_set())
         .border_style(skin.style("core", "_default_"))
         .style(surface_style);
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    let title = fit_single_line(title, usize::from(area.width.saturating_sub(2)));
+    render_border_title(frame, area, TitlePosition::TopLeft, &title);
 
     let placeholder = |message: String| {
         Paragraph::new(message)
@@ -1583,12 +1596,14 @@ fn render_viewer(
     if surface_style.fg.is_none() && surface_style.bg.is_none() {
         surface_style = viewer_theme_surface_style().unwrap_or_default();
     }
-    let mut border = Block::default()
-        .title(title)
+    let border = Block::default()
         .borders(Borders::ALL)
         .border_set(skin.panel_border_set())
         .border_style(skin.style("core", "selected"))
         .style(surface_style);
+    let inner = border.inner(area);
+    frame.render_widget(border, area);
+    render_border_title(frame, area, TitlePosition::TopLeft, &title);
     let updated_on_disk = viewer.updated_on_disk();
     if updated_on_disk || viewer.change_detection_unavailable() {
         let context = if viewer.hex_mode {
@@ -1610,13 +1625,14 @@ fn render_viewer(
         {
             notice.push_str(&format!(", {key} to copy"));
         }
-        border = border.title_bottom(fit_single_line(notice, content_width));
+        let notice = fit_single_line(notice, content_width);
+        render_border_title(frame, area, TitlePosition::BottomLeft, &notice);
     }
-    let mut paragraph = Paragraph::new(content).block(border).style(surface_style);
+    let mut paragraph = Paragraph::new(content).style(surface_style);
     if viewer.wrap && !viewer.hex_mode {
         paragraph = paragraph.wrap(Wrap { trim: false });
     }
-    frame.render_widget(paragraph, area);
+    frame.render_widget(paragraph, inner);
 }
 
 fn viewer_window(viewer: &ViewerState, visible_lines: usize, width: usize) -> Text<'static> {
@@ -1859,7 +1875,7 @@ fn sanitize_text_line(line: &str) -> String {
 }
 
 fn pad_line_to_width(mut line: String, width: usize) -> Line<'static> {
-    let len = line.chars().count();
+    let len = terminal_width(&line);
     if len < width {
         line.push_str(&" ".repeat(width - len));
     }
@@ -1949,6 +1965,19 @@ fn indexed_color_rgb(index: u8) -> (u8, u8, u8) {
     }
 }
 
+fn render_dialog_block(frame: &mut Frame, area: Rect, skin: &UiSkin, title: &str) -> Rect {
+    let style = skin.style("dialog", "_default_");
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_set(skin.dialog_border_set())
+        .border_style(style)
+        .style(style);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    render_border_title(frame, area, TitlePosition::TopLeft, title);
+    inner
+}
+
 fn render_dialog(frame: &mut Frame, dialog: &DialogState, skin: &UiSkin) {
     let (width, height) = if matches!(&dialog.kind, DialogKind::Find(_) | DialogKind::QuickCd(_)) {
         (FIND_DIALOG_WIDTH, FIND_DIALOG_HEIGHT)
@@ -1958,17 +1987,9 @@ fn render_dialog(frame: &mut Frame, dialog: &DialogState, skin: &UiSkin) {
     let area = centered_rect(frame.area(), width, height);
     frame.render_widget(Clear, area);
 
+    let inner = render_dialog_block(frame, area, skin, &dialog.title);
     match &dialog.kind {
         DialogKind::Confirm(confirm) => {
-            let block = Block::default()
-                .title(dialog.title.as_str())
-                .borders(Borders::ALL)
-                .border_set(skin.dialog_border_set())
-                .border_style(skin.style("dialog", "_default_"))
-                .style(skin.style("dialog", "_default_"));
-            let inner = block.inner(area);
-            frame.render_widget(block, area);
-
             let layout = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
@@ -2014,15 +2035,6 @@ fn render_dialog(frame: &mut Frame, dialog: &DialogState, skin: &UiSkin) {
             );
         }
         DialogKind::Input(input) => {
-            let block = Block::default()
-                .title(dialog.title.as_str())
-                .borders(Borders::ALL)
-                .border_set(skin.dialog_border_set())
-                .border_style(skin.style("dialog", "_default_"))
-                .style(skin.style("dialog", "_default_"));
-            let inner = block.inner(area);
-            frame.render_widget(block, area);
-
             let layout = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
@@ -2055,15 +2067,6 @@ fn render_dialog(frame: &mut Frame, dialog: &DialogState, skin: &UiSkin) {
             );
         }
         DialogKind::QuickCd(quick_cd) => {
-            let block = Block::default()
-                .title(dialog.title.as_str())
-                .borders(Borders::ALL)
-                .border_set(skin.dialog_border_set())
-                .border_style(skin.style("dialog", "_default_"))
-                .style(skin.style("dialog", "_default_"));
-            let inner = block.inner(area);
-            frame.render_widget(block, area);
-
             let layout = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
@@ -2157,15 +2160,6 @@ fn render_dialog(frame: &mut Frame, dialog: &DialogState, skin: &UiSkin) {
             );
         }
         DialogKind::PairInput(input) => {
-            let block = Block::default()
-                .title(dialog.title.as_str())
-                .borders(Borders::ALL)
-                .border_set(skin.dialog_border_set())
-                .border_style(skin.style("dialog", "_default_"))
-                .style(skin.style("dialog", "_default_"));
-            let inner = block.inner(area);
-            frame.render_widget(block, area);
-
             let layout = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
@@ -2252,14 +2246,6 @@ fn render_dialog(frame: &mut Frame, dialog: &DialogState, skin: &UiSkin) {
             );
         }
         DialogKind::Listbox(listbox) => {
-            let block = Block::default()
-                .title(dialog.title.as_str())
-                .borders(Borders::ALL)
-                .border_set(skin.dialog_border_set())
-                .border_style(skin.style("dialog", "_default_"))
-                .style(skin.style("dialog", "_default_"));
-            frame.render_widget(block, area);
-
             let footer_height = if listbox.footer_hint.is_some() { 2 } else { 1 };
             let overlay = listbox_dialog_layout(frame_area(frame), footer_height);
             let list_area = terminal_rect(overlay.list);
@@ -2311,15 +2297,6 @@ fn render_dialog(frame: &mut Frame, dialog: &DialogState, skin: &UiSkin) {
             );
         }
         DialogKind::Find(find) => {
-            let block = Block::default()
-                .title(dialog.title.as_str())
-                .borders(Borders::ALL)
-                .border_set(skin.dialog_border_set())
-                .border_style(skin.style("dialog", "_default_"))
-                .style(skin.style("dialog", "_default_"));
-            let inner = block.inner(area);
-            frame.render_widget(block, area);
-
             let layout = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([Constraint::Min(7), Constraint::Length(2)])
@@ -2397,15 +2374,6 @@ fn render_dialog(frame: &mut Frame, dialog: &DialogState, skin: &UiSkin) {
             );
         }
         DialogKind::Filter(filter) => {
-            let block = Block::default()
-                .title(dialog.title.as_str())
-                .borders(Borders::ALL)
-                .border_set(skin.dialog_border_set())
-                .border_style(skin.style("dialog", "_default_"))
-                .style(skin.style("dialog", "_default_"));
-            let inner = block.inner(area);
-            frame.render_widget(block, area);
-
             let layout = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([Constraint::Min(4), Constraint::Length(2)])
@@ -2482,14 +2450,7 @@ fn render_jobs_screen(frame: &mut Frame, state: &AppState, skin: &UiSkin) {
     let area = centered_rect(frame.area(), width, height);
     frame.render_widget(Clear, area);
 
-    let block = Block::default()
-        .title("Jobs")
-        .borders(Borders::ALL)
-        .border_set(skin.dialog_border_set())
-        .border_style(skin.style("dialog", "_default_"))
-        .style(skin.style("dialog", "_default_"));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+    let inner = render_dialog_block(frame, area, skin, "Jobs");
 
     let header = Row::new(vec![
         Cell::from("id"),
@@ -2534,10 +2495,10 @@ fn render_jobs_screen(frame: &mut Frame, state: &AppState, skin: &UiSkin) {
     .header(header)
     .style(skin.style("dialog", "_default_"))
     .row_highlight_style(skin.style("core", "selected"))
-    .highlight_symbol(">> ")
-    .block(Block::default().borders(Borders::NONE).title(format!(
-        "Up/Down select | Enter output | {cancel} cancel | {close} close"
-    )));
+    .highlight_symbol(">> ");
+    let [hints, inner] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
+    let shortcuts = format!("Up/Down select | Enter output | {cancel} cancel | {close} close");
+    frame.render_widget(Paragraph::new(shortcuts), hints);
 
     let mut table_state = TableState::default();
     if !state.jobs.jobs().is_empty() {
@@ -2577,13 +2538,7 @@ fn render_find_results_screen(
         results.entries.len(),
         title_flags.join(", ")
     );
-    let block = Block::default()
-        .title(title)
-        .borders(Borders::ALL)
-        .border_set(skin.dialog_border_set())
-        .border_style(skin.style("dialog", "_default_"))
-        .style(skin.style("dialog", "_default_"));
-    frame.render_widget(block, area);
+    render_dialog_block(frame, area, skin, &title);
 
     let summary_area = terminal_rect(screen_layout.header);
     let list_area = terminal_rect(screen_layout.list);
@@ -2743,13 +2698,7 @@ fn render_tree_screen(frame: &mut Frame, app: &AppState, tree: &TreeState, skin:
         tree.entries().len(),
         tree.navigation_mode().label()
     );
-    let block = Block::default()
-        .title(title)
-        .borders(Borders::ALL)
-        .border_set(skin.dialog_border_set())
-        .border_style(skin.style("dialog", "_default_"))
-        .style(skin.style("dialog", "_default_"));
-    frame.render_widget(block, area);
+    render_dialog_block(frame, area, skin, &title);
 
     let root_area = terminal_rect(screen_layout.header);
     let list_area = terminal_rect(screen_layout.list);
@@ -2873,13 +2822,7 @@ fn render_hotlist_screen(frame: &mut Frame, app: &AppState, skin: &UiSkin) {
 
     let hotlist = app.hotlist();
     let title = format!("Directory hotlist ({})", hotlist.len());
-    let block = Block::default()
-        .title(title)
-        .borders(Borders::ALL)
-        .border_set(skin.dialog_border_set())
-        .border_style(skin.style("dialog", "_default_"))
-        .style(skin.style("dialog", "_default_"));
-    frame.render_widget(block, area);
+    render_dialog_block(frame, area, skin, &title);
 
     let list_area = terminal_rect(screen_layout.list);
     let footer_area = terminal_rect(screen_layout.footer);
@@ -3005,8 +2948,8 @@ fn render_menu_overlay(frame: &mut Frame, state: &AppState, menu: &MenuState, sk
                 return ListItem::new(entry.label).style(entry_style);
             }
 
-            let label_width = entry.label.chars().count();
-            let shortcut_width = shortcut.chars().count();
+            let label_width = terminal_width(entry.label);
+            let shortcut_width = terminal_width(&shortcut);
             let spacing = content_width
                 .saturating_sub(label_width.saturating_add(shortcut_width))
                 .max(1);
@@ -3034,14 +2977,7 @@ fn render_settings_screen(frame: &mut Frame, settings: &SettingsScreenState, ski
     let area = centered_rect(frame.area(), 82, 20);
     frame.render_widget(Clear, area);
 
-    let block = Block::default()
-        .title(format!("Options - {}", settings.title))
-        .borders(Borders::ALL)
-        .border_set(skin.dialog_border_set())
-        .border_style(skin.style("dialog", "_default_"))
-        .style(skin.style("dialog", "_default_"));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+    let inner = render_dialog_block(frame, area, skin, &format!("Options - {}", settings.title));
 
     let layout = Layout::default()
         .direction(Direction::Vertical)
@@ -3080,14 +3016,7 @@ fn render_help_screen(frame: &mut Frame, app: &AppState, help: &HelpState, skin:
     frame.render_widget(Clear, area);
 
     let title = format!("Help - {}", help.current_title());
-    let block = Block::default()
-        .title(title)
-        .borders(Borders::ALL)
-        .border_set(skin.dialog_border_set())
-        .border_style(skin.style("dialog", "_default_"))
-        .style(skin.style("dialog", "_default_"));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+    let inner = render_dialog_block(frame, area, skin, &title);
 
     let layout = Layout::default()
         .direction(Direction::Vertical)
@@ -3359,7 +3288,7 @@ mod tests {
     use super::*;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
-    use ratatui::buffer::{Buffer, Cell};
+    use ratatui::buffer::{Buffer, Cell, CellWidth};
     use rc_core::{
         AppCommand, AppState, BackgroundEvent, FileEntryKind, FileEntryMetadata, JobError,
         JobEvent, JobRequest, PanelCommand, WorkerCommand, build_tree_ready_event,
@@ -4134,6 +4063,98 @@ mod tests {
         assert!(frame.contains("Size: 4b (4 bytes)"));
 
         fs::remove_dir_all(root).expect("temp root should be removable");
+    }
+
+    fn assert_title_visible(buffer: &Buffer, title: &str) {
+        // Compare graphemes at their painted positions, skipping continuation cells.
+        let found = buffer.area.positions().any(|pos| {
+            let mut x = pos.x;
+            title.graphemes(true).all(|symbol| {
+                if x >= buffer.area.right() || buffer[(x, pos.y)].symbol() != symbol {
+                    return false;
+                }
+                x += symbol.cell_width();
+                true
+            })
+        });
+        assert!(found, "missing title {title:?}");
+    }
+
+    #[test]
+    fn bottom_title_respects_border_corners_and_single_row_panels() {
+        let mut terminal = Terminal::new(TestBackend::new(12, 6)).unwrap();
+        terminal
+            .draw(|frame| {
+                for area in [Rect::new(2, 1, 6, 3), Rect::new(2, 4, 6, 1)] {
+                    frame.render_widget(Block::default().borders(Borders::ALL), area);
+                    render_border_title(frame, area, TitlePosition::TopLeft, "top");
+                    render_border_title(frame, area, TitlePosition::BottomLeft, "aﾊﾟxy");
+                }
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(2, 3)].symbol(), "└");
+        assert_eq!(buffer[(6, 3)].symbol(), "x");
+        assert_eq!(buffer[(7, 3)].symbol(), "┘");
+        assert_eq!(buffer[(3, 4)].symbol(), "t");
+    }
+
+    #[test]
+    fn quick_view_preserves_kana_title() {
+        let root = temp_root("quick-kana");
+        let path = root.join("aｶﾞx");
+        fs::write(&path, "preview").unwrap();
+        let mut app = app_with_loaded_panels(root.clone());
+        let source = &mut app.panels[ActivePanel::Right.index()];
+        source.cursor = source.entries.iter().position(|e| e.path == path).unwrap();
+        app.apply(AppCommand::Panel(
+            ActivePanel::Left,
+            PanelCommand::SetView(PanelViewMode::QuickView),
+        ))
+        .unwrap();
+        drain_background(&mut app);
+        let title = format!("Quick view | {}", path.display());
+        let width = 300.max(2 * (title.cell_width() + 2));
+        let buffer = render_to_buffer(&app, width, 24);
+        fs::remove_dir_all(root).unwrap();
+        assert_title_visible(&buffer, &title);
+    }
+
+    #[test]
+    fn viewer_preserves_kana_title() {
+        let root = temp_root("viewer-kana");
+        let path = root.join("aﾊﾟx");
+        fs::write(&path, "preview").unwrap();
+        let mut app = app_with_loaded_panels(root.clone());
+        let panel = app.active_panel_mut();
+        panel.cursor = panel.entries.iter().position(|e| e.path == path).unwrap();
+        app.apply(AppCommand::ViewEntry).unwrap();
+        drain_background(&mut app);
+        let buffer = render_to_buffer(&app, 240, 24);
+        fs::remove_dir_all(root).unwrap();
+        assert_title_visible(
+            &buffer,
+            &format!("{} | line 1/1 | wrap:off", path.display()),
+        );
+    }
+
+    #[test]
+    fn find_results_preserves_kana_title() {
+        let root = temp_root("find-kana");
+        let mut app = app_with_loaded_panels(root.clone());
+        app.apply(AppCommand::OpenFindDialog).unwrap();
+        for ch in "aｶﾞx".chars() {
+            app.apply(AppCommand::DialogInputChar(ch)).unwrap();
+        }
+        app.apply(AppCommand::DialogAccept).unwrap();
+        let job_id = app.jobs.last_job().unwrap().id;
+        app.handle_background_event(BackgroundEvent::FindCompleted {
+            job_id,
+            report: rc_core::FindSearchReport::default(),
+        });
+        let buffer = render_to_buffer(&app, 120, 40);
+        fs::remove_dir_all(root).unwrap();
+        assert_title_visible(&buffer, "Find results: 'aｶﾞx' (0) | completed");
     }
 
     #[test]

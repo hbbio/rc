@@ -26,7 +26,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Keep the command-line cursor, mouse selection, and scrolling aligned with
   halfwidth kana such as `ｶﾞ` and `ﾊﾟ`.
-- Preserve trailing characters after halfwidth kana in panel paths and summaries.
+- Preserve trailing characters after halfwidth kana in panel titles, Quick View,
+  the viewer, and dialogs including Find Results.
 
 ### Security
 
