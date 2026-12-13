@@ -7,14 +7,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
-## [0.3.2] - 2026-12-13
+## [0.4.0] - 2026-12-13
 
-### Changed
+### Breaking changes
 
 - Raise the minimum Rust version from 1.88 to 1.100. Use the standard library
   to preserve file timestamps and lock archive cache files.
-- Upgrade to Ratatui 0.30 and Crossterm 0.29. Use updated Unicode width
-  tables for rendering, cursor placement, and mouse selection.
+- Upgrade to Ratatui 0.30 and Crossterm 0.29. Callers of
+  `rc_ui::render` must pass a Ratatui 0.30 `Frame` instead of a 0.28 `Frame`.
+
+### Changed
+
 - Upgrade Linux desktop portal integration to zbus 6.6, removing three
   unmaintained dependencies. Share one version of `miniz_oxide` for gzip
   decoding and disable unused features in `futures-util` and `tracing`.
@@ -300,8 +303,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Added bounded, cancelable, request-correlated background work throughout expensive
   filesystem workflows.
 
-[Unreleased]: https://github.com/hbbio/rc/compare/v0.3.2...HEAD
-[0.3.2]: https://github.com/hbbio/rc/compare/v0.3.1...v0.3.2
+[Unreleased]: https://github.com/hbbio/rc/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/hbbio/rc/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/hbbio/rc/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/hbbio/rc/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/hbbio/rc/compare/v0.2.1...v0.2.2
