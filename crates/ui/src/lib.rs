@@ -873,14 +873,22 @@ fn fit_panel_topline_titles(titles: PanelToplineTitles, width: usize) -> PanelTo
     }
 }
 
-fn with_panel_topline_titles<'a>(mut block: Block<'a>, titles: PanelToplineTitles) -> Block<'a> {
-    if !titles.path.is_empty() {
-        block = block.title_top(Line::raw(titles.path).left_aligned());
+fn render_panel_topline_titles(frame: &mut Frame, area: Rect, titles: PanelToplineTitles) {
+    if area.height == 0 || area.width <= 2 {
+        return;
     }
+
+    // Block titles use Line::width(), which misses the extra cell Ratatui paints
+    // for halfwidth sound marks. Write into the fitted border cells directly.
+    let width = usize::from(area.width - 2);
+    let titles = fit_panel_topline_titles(titles, width);
+    let buffer = frame.buffer_mut();
+    buffer.set_stringn(area.x + 1, area.y, titles.path, width, Style::default());
     if !titles.summary.is_empty() {
-        block = block.title_top(Line::raw(titles.summary).right_aligned());
+        let summary_width = terminal_width(&titles.summary);
+        let x = area.right() - 1 - summary_width as u16;
+        buffer.set_stringn(x, area.y, titles.summary, summary_width, Style::default());
     }
-    block
 }
 
 fn fit_single_line(text: impl AsRef<str>, width: usize) -> String {
@@ -941,21 +949,14 @@ fn render_panel(
     }
 
     let format = panel_display_format(app, panel_id);
-    let titles = fit_panel_topline_titles(
-        panel_topline_titles(panel, format),
-        area.width.saturating_sub(2) as usize,
-    );
-
-    let block = with_panel_topline_titles(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_set(skin.panel_border_set())
-            .border_style(skin.style("core", "_default_"))
-            .style(skin.style("core", "_default_")),
-        titles,
-    );
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_set(skin.panel_border_set())
+        .border_style(skin.style("core", "_default_"))
+        .style(skin.style("core", "_default_"));
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    render_panel_topline_titles(frame, area, panel_topline_titles(panel, format));
 
     let panel_layout = panel_content_areas(inner);
 
@@ -3394,23 +3395,17 @@ mod tests {
         assert!(app.command_line_session().is_some());
     }
 
-    fn render_panel_topline_to_text(titles: PanelToplineTitles, interior_width: u16) -> String {
+    fn render_panel_topline(titles: PanelToplineTitles, interior_width: u16) -> Buffer {
         let backend = TestBackend::new(interior_width.saturating_add(2), 2);
         let mut terminal = Terminal::new(backend).expect("test backend should initialize");
         terminal
             .draw(|frame| {
-                let block = with_panel_topline_titles(
-                    Block::default().borders(Borders::ALL),
-                    titles.clone(),
-                );
-                frame.render_widget(block, frame.area());
+                let area = frame.area();
+                frame.render_widget(Block::default().borders(Borders::ALL), area);
+                render_panel_topline_titles(frame, area, titles.clone());
             })
             .expect("topline should render");
-        buffer_to_text(terminal.backend().buffer())
-            .lines()
-            .next()
-            .expect("rendered block should have a top line")
-            .to_string()
+        terminal.backend().buffer().clone()
     }
 
     fn buffer_to_text(buffer: &Buffer) -> String {
@@ -4425,6 +4420,25 @@ mod tests {
     }
 
     #[test]
+    fn panel_topline_preserves_halfwidth_kana_and_trailing_text() {
+        for (path, summary, last_path_column) in [("~/aｶﾞx", "", 6), ("aﾊﾟx", "bｶﾞy", 4)]
+        {
+            let titles = PanelToplineTitles {
+                path: path.into(),
+                summary: summary.into(),
+            };
+            let buffer = render_panel_topline(titles, 28);
+            assert_eq!(buffer[(last_path_column, 0)].symbol(), "x", "{path}");
+            assert_eq!(buffer[(last_path_column + 1, 0)].symbol(), "─");
+            if !summary.is_empty() {
+                assert_eq!(buffer[(25, 0)].symbol(), "b");
+                assert_eq!(buffer[(28, 0)].symbol(), "y");
+            }
+            assert_eq!(buffer[(29, 0)].symbol(), "┐");
+        }
+    }
+
+    #[test]
     fn panel_topline_renders_path_left_and_summary_right_at_every_width() {
         let titles = PanelToplineTitles {
             path: String::from("~/work/a-long-path"),
@@ -4433,9 +4447,11 @@ mod tests {
 
         for interior_width in 0..=64_u16 {
             let fitted = fit_panel_topline_titles(titles.clone(), usize::from(interior_width));
-            let rendered = render_panel_topline_to_text(fitted.clone(), interior_width);
+            let buffer = render_panel_topline(titles.clone(), interior_width);
+            let text = buffer_to_text(&buffer);
+            let rendered = text.lines().next().expect("top border");
             assert_eq!(
-                terminal_width(&rendered),
+                terminal_width(rendered),
                 usize::from(interior_width) + 2,
                 "rendered border width changed at interior width {interior_width}: {rendered:?}"
             );
