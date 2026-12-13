@@ -148,7 +148,7 @@ fn evaluate(mut source: &str, glob: bool, panels: [&PanelState; 2]) -> Result<bo
         source = source.trim_start();
         let mut negate = false;
         while let Some(rest) = source.strip_prefix('!') {
-            negate = !negate;
+            negate.toggle();
             source = rest.trim_start();
         }
         let condition = source.chars().next().ok_or("missing condition")?;
@@ -172,7 +172,7 @@ fn evaluate(mut source: &str, glob: bool, panels: [&PanelState; 2]) -> Result<bo
             _ => unreachable!(),
         };
         if negate {
-            value = !value;
+            value.toggle();
         }
         result = Some(match result {
             None => value,

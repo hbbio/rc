@@ -627,7 +627,7 @@ impl ViewerState {
             .unwrap_or(self.content.len());
         let line = &self.content[start..end];
         Some(match line.strip_suffix('\n') {
-            Some(line) => line.strip_suffix('\r').unwrap_or(line),
+            Some(line) => line.trim_suffix('\r'),
             None => line,
         })
     }
@@ -674,11 +674,11 @@ impl ViewerState {
     }
 
     pub fn toggle_wrap(&mut self) {
-        self.wrap = !self.wrap;
+        self.wrap.toggle();
     }
 
     pub fn toggle_hex_mode(&mut self) {
-        self.hex_mode = !self.hex_mode;
+        self.hex_mode.toggle();
         self.scroll = self.scroll.min(self.line_count().saturating_sub(1));
         // Raw bytes and lossy text do not necessarily share the same offsets.
         self.last_search_match_offset = None;

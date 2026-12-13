@@ -286,11 +286,11 @@ impl FindDialogState {
                 };
             }
             FindDialogField::CaseSensitive if character == ' ' => {
-                self.case_sensitive = !self.case_sensitive;
+                self.case_sensitive.toggle();
             }
             FindDialogField::ContentPattern => self.content_pattern.push(character),
             FindDialogField::WholeWord if character == ' ' => {
-                self.whole_word = !self.whole_word;
+                self.whole_word.toggle();
             }
             FindDialogField::IgnoredDirectories => self.ignored_directories.push(character),
             _ => {}
@@ -393,7 +393,7 @@ impl FilterDialogState {
         match self.focus {
             FilterDialogField::Pattern => self.pattern.push(character),
             FilterDialogField::FilesOnly if character == ' ' => {
-                self.files_only = !self.files_only;
+                self.files_only.toggle();
             }
             FilterDialogField::NameMode if character == ' ' => {
                 self.name_mode = match self.name_mode {
@@ -402,7 +402,7 @@ impl FilterDialogState {
                 };
             }
             FilterDialogField::CaseSensitive if character == ' ' => {
-                self.case_sensitive = !self.case_sensitive;
+                self.case_sensitive.toggle();
             }
             _ => {}
         }

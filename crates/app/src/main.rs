@@ -267,10 +267,7 @@ fn open_tracing_log_with_limit(path: &Path, max_bytes: u64) -> io::Result<Tracin
         ));
     }
 
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
+    if let Some(parent) = path.parent().filter(|parent| !parent.is_empty()) {
         fs::create_dir_all(parent)?;
     }
 
@@ -2144,7 +2141,7 @@ fn split_windows_command_line(command: &str) -> Option<Vec<String>> {
         }
 
         if ch == '"' {
-            in_quotes = !in_quotes;
+            in_quotes.toggle();
             token_started = true;
             continue;
         }
@@ -2162,7 +2159,7 @@ fn split_windows_command_line(command: &str) -> Option<Vec<String>> {
                 }
                 if slash_count.is_multiple_of(2) {
                     chars.next();
-                    in_quotes = !in_quotes;
+                    in_quotes.toggle();
                 } else {
                     chars.next();
                     current.push('"');

@@ -342,8 +342,7 @@ impl AppState {
                 ));
             }
             SettingsEntryAction::ToggleMacosOptionSymbols => {
-                self.settings.configuration.macos_option_symbols =
-                    !self.settings.configuration.macos_option_symbols;
+                self.settings.configuration.macos_option_symbols.toggle();
                 self.settings.mark_dirty();
                 self.set_status(format!(
                     "macOS Option-symbol compatibility: {}",
@@ -351,7 +350,7 @@ impl AppState {
                 ));
             }
             SettingsEntryAction::ToggleLayoutShowMenuBar => {
-                self.settings.layout.show_menu_bar = !self.settings.layout.show_menu_bar;
+                self.settings.layout.show_menu_bar.toggle();
                 self.settings.mark_dirty();
                 self.set_status(format!(
                     "Show menu bar: {}",
@@ -359,7 +358,7 @@ impl AppState {
                 ));
             }
             SettingsEntryAction::ToggleLayoutShowButtonBar => {
-                self.settings.layout.show_button_bar = !self.settings.layout.show_button_bar;
+                self.settings.layout.show_button_bar.toggle();
                 self.settings.mark_dirty();
                 self.set_status(format!(
                     "Show button bar: {}",
@@ -367,7 +366,7 @@ impl AppState {
                 ));
             }
             SettingsEntryAction::ToggleLayoutShowDebugStatus => {
-                self.settings.layout.show_debug_status = !self.settings.layout.show_debug_status;
+                self.settings.layout.show_debug_status.toggle();
                 self.settings.mark_dirty();
                 self.set_status(format!(
                     "Show debug status: {}",
@@ -375,7 +374,7 @@ impl AppState {
                 ));
             }
             SettingsEntryAction::ToggleLayoutShowPanelTotals => {
-                self.settings.layout.show_panel_totals = !self.settings.layout.show_panel_totals;
+                self.settings.layout.show_panel_totals.toggle();
                 self.settings.mark_dirty();
                 self.sync_selection_size(ActivePanel::Left, true);
                 self.sync_selection_size(ActivePanel::Right, true);
@@ -396,8 +395,7 @@ impl AppState {
                 ));
             }
             SettingsEntryAction::TogglePanelShowHiddenFiles => {
-                self.settings.panel_options.show_hidden_files =
-                    !self.settings.panel_options.show_hidden_files;
+                self.settings.panel_options.show_hidden_files.toggle();
                 let show_hidden_files = self.settings.panel_options.show_hidden_files;
                 for panel in &mut self.panels {
                     panel.set_show_hidden_files(show_hidden_files);
@@ -422,7 +420,7 @@ impl AppState {
             }
             SettingsEntryAction::TogglePanelSortReverse(panel) => {
                 let mut sort_mode = self.settings.panel_options.sort_modes[panel.index()];
-                sort_mode.reverse = !sort_mode.reverse;
+                sort_mode.reverse.toggle();
                 self.set_panel_sort_mode(panel, sort_mode);
                 self.queue_panel_refresh(panel);
                 self.set_status(format!(
@@ -432,8 +430,7 @@ impl AppState {
                 ));
             }
             SettingsEntryAction::ToggleConfirmDelete => {
-                self.settings.confirmation.confirm_delete =
-                    !self.settings.confirmation.confirm_delete;
+                self.settings.confirmation.confirm_delete.toggle();
                 self.settings.mark_dirty();
                 self.set_status(format!(
                     "Confirm delete: {}",
@@ -441,8 +438,7 @@ impl AppState {
                 ));
             }
             SettingsEntryAction::ToggleConfirmOverwrite => {
-                self.settings.confirmation.confirm_overwrite =
-                    !self.settings.confirmation.confirm_overwrite;
+                self.settings.confirmation.confirm_overwrite.toggle();
                 self.settings.mark_dirty();
                 self.set_status(format!(
                     "Confirm overwrite: {}",
@@ -450,7 +446,7 @@ impl AppState {
                 ));
             }
             SettingsEntryAction::ToggleConfirmQuit => {
-                self.settings.confirmation.confirm_quit = !self.settings.confirmation.confirm_quit;
+                self.settings.confirmation.confirm_quit.toggle();
                 self.settings.mark_dirty();
                 self.set_status(format!(
                     "Confirm quit: {}",
@@ -458,8 +454,7 @@ impl AppState {
                 ));
             }
             SettingsEntryAction::ToggleConfirmHotlistDelete => {
-                self.settings.confirmation.confirm_hotlist_delete =
-                    !self.settings.confirmation.confirm_hotlist_delete;
+                self.settings.confirmation.confirm_hotlist_delete.toggle();
                 self.settings.mark_dirty();
                 self.set_status(format!(
                     "Confirm hotlist deletion: {}",
@@ -468,7 +463,7 @@ impl AppState {
             }
             SettingsEntryAction::OpenSkinDialog => self.start_skin_dialog(),
             SettingsEntryAction::ToggleUtf8Output => {
-                self.settings.display_bits.utf8_output = !self.settings.display_bits.utf8_output;
+                self.settings.display_bits.utf8_output.toggle();
                 self.settings.mark_dirty();
                 self.set_status(format!(
                     "UTF-8 output: {}",
@@ -476,8 +471,7 @@ impl AppState {
                 ));
             }
             SettingsEntryAction::ToggleEightBitInput => {
-                self.settings.display_bits.eight_bit_input =
-                    !self.settings.display_bits.eight_bit_input;
+                self.settings.display_bits.eight_bit_input.toggle();
                 self.settings.mark_dirty();
                 self.set_status(format!(
                     "8-bit input: {}",
@@ -490,7 +484,7 @@ impl AppState {
             }
             SettingsEntryAction::EditLearnedBinding(index) => self.edit_learned_binding(index),
             SettingsEntryAction::ToggleVfsEnabled => {
-                self.settings.virtual_fs.vfs_enabled = !self.settings.virtual_fs.vfs_enabled;
+                self.settings.virtual_fs.vfs_enabled.toggle();
                 self.settings.mark_dirty();
                 self.set_status(format!(
                     "Enable virtual FS: {}",
@@ -498,7 +492,7 @@ impl AppState {
                 ));
             }
             SettingsEntryAction::ToggleVfsFtpEnabled => {
-                self.settings.virtual_fs.ftp_enabled = !self.settings.virtual_fs.ftp_enabled;
+                self.settings.virtual_fs.ftp_enabled.toggle();
                 self.settings.mark_dirty();
                 self.set_status(format!(
                     "Enable FTP links: {}",
@@ -506,8 +500,7 @@ impl AppState {
                 ));
             }
             SettingsEntryAction::ToggleVfsShellLinkEnabled => {
-                self.settings.virtual_fs.shell_link_enabled =
-                    !self.settings.virtual_fs.shell_link_enabled;
+                self.settings.virtual_fs.shell_link_enabled.toggle();
                 self.settings.mark_dirty();
                 self.set_status(format!(
                     "Enable shell links: {}",
@@ -515,7 +508,7 @@ impl AppState {
                 ));
             }
             SettingsEntryAction::ToggleVfsSftpEnabled => {
-                self.settings.virtual_fs.sftp_enabled = !self.settings.virtual_fs.sftp_enabled;
+                self.settings.virtual_fs.sftp_enabled.toggle();
                 self.settings.mark_dirty();
                 self.set_status(format!(
                     "Enable SFTP links: {}",

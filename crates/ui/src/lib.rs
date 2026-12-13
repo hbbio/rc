@@ -809,12 +809,12 @@ fn format_panel_path_with_encoding(
     encoding: rc_core::FilenameEncoding,
 ) -> String {
     let relative = home
-        .filter(|home| !home.as_os_str().is_empty())
+        .filter(|home| !home.is_empty())
         .and_then(|home| path.strip_prefix(home).ok())
         .map(Path::to_path_buf)
         .or_else(|| {
             let canonical_path = canonical_path?;
-            let canonical_home = canonical_home.filter(|home| !home.as_os_str().is_empty())?;
+            let canonical_home = canonical_home.filter(|home| !home.is_empty())?;
             canonical_path
                 .strip_prefix(canonical_home)
                 .ok()
@@ -822,7 +822,7 @@ fn format_panel_path_with_encoding(
         });
 
     match relative {
-        Some(relative) if relative.as_os_str().is_empty() => String::from("~"),
+        Some(relative) if relative.is_empty() => String::from("~"),
         Some(relative) => format!("~/{}", encoding.decode(relative.as_os_str())),
         None => encoding.decode(path.as_os_str()),
     }
@@ -3233,7 +3233,7 @@ fn format_modified(modified: Option<SystemTime>) -> String {
             let local = Zoned::try_from(time).ok()?;
             let format = if SystemTime::now()
                 .duration_since(time)
-                .is_ok_and(|age| age > Duration::from_secs(365 * 24 * 60 * 60))
+                .is_ok_and(|age| age > Duration::from_hours(365 * 24))
             {
                 "%b %Y"
             } else {
@@ -3844,7 +3844,7 @@ mod tests {
     #[test]
     fn format_modified_uses_year_for_entries_older_than_one_year() {
         let old = SystemTime::now()
-            .checked_sub(Duration::from_secs(366 * 24 * 60 * 60))
+            .checked_sub(Duration::from_hours(366 * 24))
             .expect("old timestamp should be representable");
         let old_local = Zoned::try_from(old).unwrap();
         assert_eq!(
@@ -3853,7 +3853,7 @@ mod tests {
         );
 
         let recent = SystemTime::now()
-            .checked_sub(Duration::from_secs(60))
+            .checked_sub(Duration::from_mins(1))
             .expect("recent timestamp should be representable");
         let recent_local = Zoned::try_from(recent).unwrap();
         assert_eq!(
