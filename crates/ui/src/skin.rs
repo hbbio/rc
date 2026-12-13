@@ -17,8 +17,8 @@ static BORDER_SYMBOL_POOL: OnceLock<Mutex<HashMap<String, &'static str>>> = Once
 pub struct UiSkin {
     name: String,
     styles: HashMap<String, HashMap<String, Style>>,
-    panel_border_set: border::Set,
-    dialog_border_set: border::Set,
+    panel_border_set: border::Set<'static>,
+    dialog_border_set: border::Set<'static>,
 }
 
 impl UiSkin {
@@ -26,11 +26,11 @@ impl UiSkin {
         &self.name
     }
 
-    pub fn panel_border_set(&self) -> border::Set {
+    pub fn panel_border_set(&self) -> border::Set<'static> {
         self.panel_border_set
     }
 
-    pub fn dialog_border_set(&self) -> border::Set {
+    pub fn dialog_border_set(&self) -> border::Set<'static> {
         self.dialog_border_set
     }
 
@@ -257,7 +257,7 @@ fn resolve_skin(name: &str, extra_skin_dirs: &[PathBuf]) -> Option<SkinSource> {
 }
 
 fn bundled_skin(name: &str) -> Option<(&'static str, &'static str)> {
-    let name = name.strip_suffix(".ini").unwrap_or(name);
+    let name = name.trim_suffix(".ini");
     BUNDLED_SKINS
         .iter()
         .copied()
@@ -445,43 +445,21 @@ fn parse_direct_color(token: &str) -> Option<Color> {
         "brightmagenta" => Some(Color::LightMagenta),
         "brightcyan" => Some(Color::LightCyan),
         "white" => Some(Color::White),
-        _ => {
-            if let Some(index) = token
-                .strip_prefix("color")
-                .and_then(|raw| raw.parse::<u8>().ok())
-            {
-                return Some(Color::Indexed(index));
-            }
-
-            if let Some(value) = token.strip_prefix("rgb")
-                && value.len() == 3
-            {
-                let digits: Option<Vec<u8>> = value
-                    .chars()
-                    .map(|ch| {
-                        ch.to_digit(10)
-                            .and_then(|digit| (digit <= 5).then_some(digit as u8))
-                    })
-                    .collect();
-                if let Some(digits) = digits {
-                    let index = 16 + 36 * digits[0] + 6 * digits[1] + digits[2];
-                    return Some(Color::Indexed(index));
-                }
-            }
-
-            if let Some(shade) = token
-                .strip_prefix("gray")
-                .and_then(|raw| raw.parse::<u8>().ok())
-            {
-                return Some(Color::Indexed(232 + shade.min(23)));
-            }
-
-            if token.starts_with('#') {
-                return parse_hex_color(token);
-            }
-
-            None
+        _ if let Some(index) = token.strip_prefix("color") => {
+            index.parse().ok().map(Color::Indexed)
         }
+        _ if let Some(rgb) = token.strip_prefix("rgb") => {
+            let digits = rgb.as_bytes().as_array::<3>()?;
+            let [r, g, b] = digits.map(|byte| char::from(byte).to_digit(6));
+            let index = 16 + 36 * r? + 6 * g? + b?;
+            Some(Color::Indexed(index as u8))
+        }
+        _ if let Some(gray) = token.strip_prefix("gray") => {
+            let shade = gray.parse::<u8>().ok()?;
+            Some(Color::Indexed(232 + shade.min(23)))
+        }
+        _ if token.starts_with('#') => parse_hex_color(token),
+        _ => None,
     }
 }
 
@@ -509,7 +487,7 @@ fn parse_hex_nibble(ch: char) -> Option<u8> {
     ch.to_digit(16).map(|digit| digit as u8)
 }
 
-fn parse_border_set(lines: &HashMap<String, String>, use_double: bool) -> border::Set {
+fn parse_border_set(lines: &HashMap<String, String>, use_double: bool) -> border::Set<'static> {
     let fallback = if use_double {
         border::DOUBLE
     } else {
@@ -635,6 +613,9 @@ mod tests {
     #[test]
     fn parses_rgb_gray_and_hex_colors() {
         assert_eq!(parse_direct_color("rgb141"), Some(Color::Indexed(77)));
+        assert_eq!(parse_direct_color("rgb555"), Some(Color::Indexed(231)));
+        assert_eq!(parse_direct_color("rgb600"), None);
+        assert_eq!(parse_direct_color("rgb12"), None);
         assert_eq!(parse_direct_color("gray22"), Some(Color::Indexed(254)));
         assert_eq!(parse_direct_color("#abc"), Some(Color::Rgb(170, 187, 204)));
         assert_eq!(parse_direct_color("#112233"), Some(Color::Rgb(17, 34, 51)));

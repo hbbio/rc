@@ -457,7 +457,7 @@ impl AppState {
             && destination
                 .as_os_str()
                 .as_encoded_bytes()
-                .windows(3)
+                .array_windows()
                 .any(|part| part == b"://"))
             || self
                 .panels

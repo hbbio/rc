@@ -75,9 +75,9 @@ impl AppState {
             .active_entries()
             .iter()
             .map(|entry| {
-                let label_width = entry.label.chars().count() as u16;
+                let label_width = terminal_width(entry.label);
                 let shortcut = self.menu_entry_shortcut_label(entry);
-                let shortcut_width = shortcut.chars().count() as u16;
+                let shortcut_width = terminal_width(&shortcut);
                 if shortcut_width == 0 {
                     label_width
                 } else {
@@ -87,7 +87,7 @@ impl AppState {
             .max()
             .unwrap_or(1)
             .saturating_add(2);
-        inner.saturating_add(2)
+        u16::try_from(inner.saturating_add(2)).unwrap_or(u16::MAX)
     }
 
     fn keybinding_primary_or_fallback(

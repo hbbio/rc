@@ -115,15 +115,15 @@ fn indexes_survive_restart_and_recover_from_corruption_and_source_changes() {
         .collect::<Vec<_>>();
     assert_eq!(entries.len(), 5);
     assert_eq!(fs::metadata(&cache).unwrap().mode() & 0o777, 0o700);
-    let old_time = filetime::FileTime::from_unix_time(100, 0);
+    let old_time = UNIX_EPOCH + Duration::from_secs(100);
     for entry in &entries {
         assert_eq!(fs::metadata(entry).unwrap().mode() & 0o777, 0o600);
-        filetime::set_file_mtime(entry, old_time).unwrap();
+        fs::set_times(entry, fs::FileTimes::new().set_modified(old_time)).unwrap();
     }
     child(&root, &cache, "reuse");
     for entry in &entries {
         assert_eq!(
-            filetime::FileTime::from_last_modification_time(&fs::metadata(entry).unwrap()),
+            fs::metadata(entry).unwrap().modified().unwrap(),
             old_time,
             "cache hit must not rewrite the index"
         );
@@ -221,15 +221,11 @@ fn pruning_removes_abandoned_temporary_indexes_but_keeps_active_writers() {
         .prefix(".index-")
         .tempfile_in(files.path())
         .unwrap();
-    rustix::fs::flock(
-        active.as_file(),
-        rustix::fs::FlockOperation::NonBlockingLockExclusive,
-    )
-    .unwrap();
+    active.as_file().try_lock().unwrap();
     store.prune(None).unwrap();
     assert!(!abandoned.exists());
     assert!(active.path().exists());
-    rustix::fs::flock(active.as_file(), rustix::fs::FlockOperation::Unlock).unwrap();
+    active.as_file().unlock().unwrap();
     store.prune(None).unwrap();
     assert!(!active.path().exists());
 }

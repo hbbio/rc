@@ -183,7 +183,7 @@ fn relative(bytes: &[u8]) -> io::Result<PathBuf> {
             _ => return Err(invalid("filename escapes its root")),
         }
     }
-    if path.as_os_str().is_empty() {
+    if path.is_empty() {
         return Err(invalid("empty or dot filename"));
     }
     Ok(path)
@@ -209,7 +209,7 @@ fn parse_line(line: &[u8]) -> io::Result<Member> {
     let mut name = &line[position..];
     let symlink = mode & 0o170000 == 0o120000;
     let link = (symlink || links > 1)
-        .then(|| name.windows(4).position(|part| part == b" -> "))
+        .then(|| name.array_windows().position(|part| part == b" -> "))
         .flatten();
     if let Some(index) = link {
         name = &name[..index];

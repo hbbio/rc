@@ -47,7 +47,7 @@ impl Helper {
             io::Error::new(io::ErrorKind::InvalidInput, "invalid extfs helper name")
         })?;
         let needs_archive = !name.ends_with('+');
-        let name = name.strip_suffix('+').unwrap_or(name);
+        let name = name.trim_suffix('+');
         if name.is_empty()
             || !name
                 .bytes()

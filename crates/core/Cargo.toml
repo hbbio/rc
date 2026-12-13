@@ -15,7 +15,6 @@ path = "src/lib.rs"
 
 [dependencies]
 jiff.workspace = true
-filetime = "0.2"
 encoding_rs = "0.8"
 globset = "0.4"
 memchr = "2"

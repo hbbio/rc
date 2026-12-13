@@ -99,7 +99,7 @@ impl ArchiveLocation {
     /// Opens a member as an archive, preserving the enclosing location for `..`.
     pub fn nested(parent: Self, archive: PathBuf) -> io::Result<Self> {
         let member = parent.member_path(&archive)?;
-        if member.as_os_str().is_empty() || ArchiveFormat::for_path(&archive).is_none() {
+        if member.is_empty() || ArchiveFormat::for_path(&archive).is_none() {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "unsupported nested archive",
@@ -193,7 +193,7 @@ impl ArchiveLocation {
         cancel: Option<&AtomicBool>,
     ) -> io::Result<Vec<FileEntry>> {
         let index = cache::get_index(self, cancel)?;
-        if !self.directory.as_os_str().is_empty()
+        if !self.directory.is_empty()
             && !index
                 .members
                 .get(&self.directory)
@@ -347,11 +347,7 @@ impl ArchiveIndex {
             .map(|(path, m)| (path.clone(), m.is_dir, m.size, m.modified, m.order))
             .collect::<Vec<_>>();
         for (path, is_dir, size, modified, order) in leaves {
-            for parent in path
-                .ancestors()
-                .skip(1)
-                .take_while(|path| !path.as_os_str().is_empty())
-            {
+            for parent in path.ancestors().skip(1).take_while(|path| !path.is_empty()) {
                 check_canceled(cancel)?;
                 let directory = members
                     .entry(parent.to_path_buf())
@@ -419,7 +415,7 @@ impl ArchiveIndex {
         let mut selected = BTreeSet::new();
         for source in sources {
             let member = location.member_path(source)?;
-            if member.as_os_str().is_empty() || !self.members.contains_key(&member) {
+            if member.is_empty() || !self.members.contains_key(&member) {
                 return Err(io::Error::new(
                     io::ErrorKind::NotFound,
                     "selected archive member no longer exists",
@@ -661,7 +657,7 @@ fn safe_member_path(name: &[u8]) -> io::Result<Option<PathBuf>> {
             _ => return Ok(None),
         }
     }
-    Ok((!path.as_os_str().is_empty()).then_some(path))
+    Ok((!path.is_empty()).then_some(path))
 }
 
 fn safe_component(name: &OsStr) -> bool {

@@ -67,7 +67,7 @@ pub(super) fn parse(
                 "empty listing record (CR/LF filenames are unsupported)",
             ));
         }
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let line = line.trim_suffix(b"\r");
         if line.len() > 128 * 1024 {
             return Err(invalid("listing line exceeds 128 KiB"));
         }

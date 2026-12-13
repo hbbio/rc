@@ -6,7 +6,6 @@ use super::{
 };
 use crate::ArchiveLocation;
 use crate::archive::{ArchiveIndex, ArchiveMember, ArchiveReader, normalize_archive_io_result};
-use filetime::FileTime;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -214,7 +213,7 @@ fn extract_selection(
                 stage.join(member_path.strip_prefix(source).map_err(io::Error::other)?)
             };
             if let Some(modified) = member.modified {
-                filetime::set_file_mtime(&path, FileTime::from_system_time(modified))?;
+                fs::set_times(&path, fs::FileTimes::new().set_modified(modified))?;
             }
             #[cfg(unix)]
             if let Some(mode) = member.mode {

@@ -17,6 +17,12 @@ use crate::{
     AppCommand, AppState, PanelState, Route, current_user_home_directory, normalize_status_message,
 };
 
+/// Display width in terminal cells, matching Ratatui's `CellWidth`.
+pub fn terminal_width(text: &str) -> usize {
+    // unicode-width 0.2.2 treats halfwidth dakuten and handakuten as zero-width.
+    text.width() + text.matches(['\u{ff9e}', '\u{ff9f}']).count()
+}
+
 pub const COMMAND_BUFFER_LIMIT_BYTES: usize = 64 * 1024;
 pub const PASTE_PAYLOAD_LIMIT_BYTES: usize = 64 * 1024;
 pub const COMMAND_HISTORY_LIMIT_ENTRIES: usize = 2_000;
@@ -139,10 +145,7 @@ impl CommandLineModel {
     }
 
     pub fn visual_cursor(&self) -> usize {
-        // tui-input 0.15 uses a newer unicode-width table than Ratatui 0.28. Calculate
-        // presentation metrics with the workspace table so editing, rendering, and mouse hit
-        // testing all agree on the same terminal columns.
-        UnicodeWidthStr::width(&self.value()[..self.cursor_byte()])
+        terminal_width(&self.value()[..self.cursor_byte()])
     }
 
     pub fn visual_scroll(&self, width: usize) -> usize {
@@ -152,7 +155,7 @@ impl CommandLineModel {
             if scroll >= target {
                 break;
             }
-            scroll = scroll.saturating_add(UnicodeWidthStr::width(grapheme));
+            scroll = scroll.saturating_add(terminal_width(grapheme));
         }
         scroll
     }
@@ -1760,10 +1763,10 @@ mod tests {
         let mut model = model_with_history();
         model.insert_paste("a☰").expect("test text should insert");
 
-        // unicode-width 0.1 (used by Ratatui 0.28) treats U+2630 as one column, while
-        // tui-input's 0.2 dependency treats it as two. The public model must match Ratatui.
-        assert_eq!(model.visual_cursor(), 2);
-        assert_eq!(model.visual_scroll(1), 1);
+        // Ratatui treats U+2630 as two columns. Scrolling must skip the entire glyph.
+        assert_eq!(model.visual_cursor(), 3);
+        assert_eq!(model.visual_scroll(2), 1);
+        assert_eq!(model.visual_scroll(1), 3);
     }
 
     #[test]

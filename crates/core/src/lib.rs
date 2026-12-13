@@ -79,7 +79,7 @@ pub use command_line::{
     CommandLineCompletionState, CommandLineInput, CommandLineModel, CommandLineSession,
     CompletionCancellation, CompletionCandidates, CompletionIntent, ForegroundShellRequest,
     OpenCompletion, PASTE_PAYLOAD_LIMIT_BYTES, PendingCompletion, ShellResolutionRequest,
-    ShellResolutionResponse, resolve_shell_request_blocking, sanitize_paste,
+    ShellResolutionResponse, resolve_shell_request_blocking, sanitize_paste, terminal_width,
 };
 pub use command_output::{CapturedCommand, CommandCaptureSpec, execute_command_capture};
 pub use configuration_files::{ConfigurationFile, ConfigurationFiles};
@@ -1797,7 +1797,7 @@ pub(crate) fn canonical_panel_paths(
     cwd: &Path,
     home_directory: Option<&Path>,
 ) -> (Option<PathBuf>, Option<PathBuf>) {
-    let Some(home_directory) = home_directory.filter(|path| !path.as_os_str().is_empty()) else {
+    let Some(home_directory) = home_directory.filter(|path| !path.is_empty()) else {
         return (None, None);
     };
     (

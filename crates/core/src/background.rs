@@ -543,8 +543,9 @@ fn disk_usage(_path: &Path) -> Option<(u64, u64)> {
     None
 }
 
+#[cfg(unix)]
 fn bytes_from_blocks(blocks: u64, block_size: u64) -> u64 {
-    ((blocks as u128).saturating_mul(block_size as u128)).min(u64::MAX as u128) as u64
+    blocks.saturating_mul(block_size)
 }
 
 #[cfg(test)]

@@ -298,7 +298,7 @@ impl AppState {
         if !path
             .as_os_str()
             .as_encoded_bytes()
-            .windows(3)
+            .array_windows()
             .any(|part| part == b"://")
         {
             return false;
@@ -314,7 +314,7 @@ impl AppState {
     ) -> bool {
         use std::os::unix::ffi::OsStrExt;
         let bytes = path.as_os_str().as_bytes();
-        let Some(separator) = bytes.windows(3).rposition(|part| part == b"://") else {
+        let Some(separator) = bytes.array_windows().rposition(|part| part == b"://") else {
             return false;
         };
         let start = bytes[..separator]

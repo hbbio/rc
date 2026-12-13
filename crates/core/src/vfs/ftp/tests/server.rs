@@ -84,7 +84,7 @@ fn serve(
             }
             Err(error) => return Err(error),
         }
-        let line = line.strip_suffix(b"\r\n").unwrap_or(&line);
+        let line = line.trim_suffix(b"\r\n");
         commands.lock().unwrap().push(line.to_vec());
         let end = line
             .iter()

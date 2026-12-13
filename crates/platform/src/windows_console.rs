@@ -23,7 +23,7 @@ impl ParentConsoleControlGuard {
     pub fn acquire() -> io::Result<Self> {
         ensure_handler_registered()?;
         ACTIVE_GUARDS
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
                 active.checked_add(1)
             })
             .map_err(|_| io::Error::other("console control guard count overflowed"))?;

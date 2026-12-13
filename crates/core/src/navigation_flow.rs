@@ -86,7 +86,7 @@ impl AppState {
             AppCommand::SortReverse => {
                 let panel = self.active_panel;
                 let mut sort_mode = self.panels[panel.index()].sort_mode;
-                sort_mode.reverse = !sort_mode.reverse;
+                sort_mode.reverse.toggle();
                 self.set_panel_sort_mode(panel, sort_mode);
                 self.queue_panel_refresh(panel);
                 let label = self.panels[panel.index()].sort_label();
@@ -379,7 +379,7 @@ impl AppState {
     }
 
     pub(crate) fn start_find_search(&mut self, mut spec: FindSpec) {
-        if spec.start_dir.as_os_str().is_empty() {
+        if spec.start_dir.is_empty() {
             self.push_find_dialog(spec);
             self.set_status("Find start directory cannot be empty");
             return;

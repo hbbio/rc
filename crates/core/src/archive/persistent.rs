@@ -191,10 +191,7 @@ impl Entry {
             .prefix(".index-")
             .tempfile_in(&self.store.directory)?;
         #[cfg(unix)]
-        rustix::fs::flock(
-            file.as_file(),
-            rustix::fs::FlockOperation::NonBlockingLockExclusive,
-        )?;
+        file.as_file().try_lock()?;
         file.write_all(bytes)?;
         file.flush()?;
         check_canceled(cancel)?;
@@ -274,7 +271,7 @@ impl Store {
         }
         // Active writers hold this lock through atomic replacement. A crashed
         // writer releases it automatically, even if the temporary name remains.
-        if rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).is_ok() {
+        if file.try_lock().is_ok() {
             let _ = fs::remove_file(path);
         }
     }

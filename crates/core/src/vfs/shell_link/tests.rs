@@ -102,8 +102,7 @@ fn shell_identity_detects_same_size_rewrites_even_with_restored_mtime() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("source");
     fs::write(&source, b"before").unwrap();
-    let original_mtime =
-        filetime::FileTime::from_last_modification_time(&fs::metadata(&source).unwrap());
+    let original_mtime = fs::metadata(&source).unwrap().modified().unwrap();
     let Some(mount) = fixture(dir.path()) else {
         return;
     };
@@ -111,7 +110,7 @@ fn shell_identity_detects_same_size_rewrites_even_with_restored_mtime() {
         .with_file(None, &mut |_, reader| {
             assert_eq!(io::copy(reader, &mut io::sink())?, 6);
             fs::write(&source, b"after!")?;
-            filetime::set_file_mtime(&source, original_mtime)?;
+            fs::set_times(&source, fs::FileTimes::new().set_modified(original_mtime))?;
             Ok(())
         })
         .unwrap_err();

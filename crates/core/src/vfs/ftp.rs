@@ -55,7 +55,7 @@ impl Connection {
             ));
         }
         validate_path(&directory)?;
-        let directory = if directory.as_os_str().is_empty() {
+        let directory = if directory.is_empty() {
             PathBuf::from(".")
         } else {
             directory
@@ -256,7 +256,7 @@ impl FtpBackend {
         listing::parse(path, &bytes, cancel)
     }
     fn fresh_metadata(&self, path: &Path, cancel: &Cancellation<'_>) -> io::Result<FileEntry> {
-        if path.as_os_str().is_empty() {
+        if path.is_empty() {
             self.listing(path, cancel)?;
             return Ok(FileEntry {
                 name: String::new(),
