@@ -18,7 +18,7 @@ jiff = "0.2.45"
 clap = { version = "4.5", features = ["derive"] }
 crossterm = "0.29"
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm_0_29", "layout-cache"] }
-tracing = "0.1"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 syntect = { version = "5.2", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
 tokio = { version = "1.53.3", features = ["macros", "rt-multi-thread", "sync", "time"] }
