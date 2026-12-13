@@ -1,6 +1,6 @@
 [workspace]
 members = ["crates/app", "crates/core", "crates/platform", "crates/shell", "crates/ui"]
-resolver = "2"
+resolver = "3"
 
 [workspace.package]
 edition = "2024"
@@ -8,7 +8,7 @@ license = "GPL-3.0-or-later"
 publish = ["crates-io"]
 readme = "README.md"
 repository = "https://github.com/hbbio/rc"
-rust-version = "1.88.0"
+rust-version = "1.100.0"
 version = "0.3.1"
 
 [workspace.dependencies]

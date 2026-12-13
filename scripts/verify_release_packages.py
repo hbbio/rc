@@ -132,7 +132,7 @@ def validate_manifest(
         "name": package_name,
         "version": version,
         "edition": "2024",
-        "rust-version": "1.88.0",
+        "rust-version": "1.100.0",
         "license": "GPL-3.0-or-later",
         "repository": "https://github.com/hbbio/rc",
         "readme": "README.md",

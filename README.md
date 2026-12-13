@@ -20,7 +20,7 @@ Existing MC skins, menus, extension rules, and extfs helpers provide a starting 
 
 ## Install
 
-Requires Rust 1.88 or newer and an ANSI-compatible terminal.
+Requires Rust 1.100 or newer and an ANSI-compatible terminal.
 
 ```sh
 cargo install rust-commander --version 0.3.1 --locked
