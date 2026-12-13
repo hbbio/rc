@@ -375,9 +375,10 @@ mod tests {
         let reader = ArchiveReader::open(&location, None).unwrap();
         write_tar(&location.archive, "second", b"new content");
         // Force a distinct mtime even on filesystems with coarse timestamps.
-        filetime::set_file_mtime(
+        let modified = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
+        fs::set_times(
             &location.archive,
-            filetime::FileTime::from_unix_time(100, 0),
+            fs::FileTimes::new().set_modified(modified),
         )
         .unwrap();
         assert!(reader.verify_source().is_err());

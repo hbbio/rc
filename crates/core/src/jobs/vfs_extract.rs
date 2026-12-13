@@ -171,20 +171,24 @@ fn stage_selection(
     let path_in_stage = |path: &Path| -> io::Result<PathBuf> {
         let relative = path.strip_prefix(root).map_err(io::Error::other)?;
         crate::vfs::validate_relative(relative)?;
-        Ok(if relative.as_os_str().is_empty() {
+        Ok(if relative.is_empty() {
             stage.clone()
         } else {
             stage.join(relative)
         })
     };
-    let mut directories = fs::DirBuilder::new();
     let mut files = fs::OpenOptions::new();
     files.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-        directories.mode(0o700);
-        files.mode(0o600);
+    cfg_select! {
+        unix => {
+            use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+            files.mode(0o600);
+            let mut directories = fs::DirBuilder::new();
+            directories.mode(0o700);
+        }
+        _ => {
+            let directories = fs::DirBuilder::new();
+        }
     }
     let cancel = Arc::clone(&progress.cancel_flag);
     let result = (|| {
@@ -246,7 +250,7 @@ fn stage_selection(
             progress.ensure_not_canceled()?;
             let target = path_in_stage(&member.path)?;
             if let Some(time) = member.modified {
-                filetime::set_file_mtime(&target, filetime::FileTime::from_system_time(time))?;
+                fs::set_times(&target, fs::FileTimes::new().set_modified(time))?;
             }
             #[cfg(unix)]
             if let Some(mode) = member.metadata.mode {
@@ -295,7 +299,7 @@ mod tests {
         cancel: Arc<AtomicBool>,
     }
     fn entry(path: &Path) -> FileEntry {
-        let directory = path.as_os_str().is_empty() || path == Path::new("tree");
+        let directory = path.is_empty() || path == Path::new("tree");
         FileEntry {
             path: path.into(),
             name: String::new(),
@@ -323,7 +327,7 @@ mod tests {
             Ok(entry(path))
         }
         fn read_directory(&self, path: &Path, _: &Cancellation<'_>) -> io::Result<Vec<FileEntry>> {
-            Ok(if path.as_os_str().is_empty() {
+            Ok(if path.is_empty() {
                 vec![entry(Path::new("tree"))]
             } else {
                 vec![entry(Path::new("tree/a")), entry(Path::new("tree/b"))]

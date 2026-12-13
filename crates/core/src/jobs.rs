@@ -9,7 +9,6 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use filetime::FileTime;
 #[cfg(unix)]
 use nix::errno::Errno;
 #[cfg(unix)]
@@ -1356,7 +1355,7 @@ fn build_move_plan<'a>(
                 }
                 None => destination_path(source, destination_dir)?,
             };
-            if destination.file_name().is_none() || destination.as_os_str().is_empty() {
+            if destination.file_name().is_none() || destination.is_empty() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "move destination name is invalid",
@@ -1957,7 +1956,7 @@ fn destination_parent_is_inside_source(source: &Path, destination: &Path) -> io:
 
 fn canonicalize_allowing_missing_tail(path: &Path) -> io::Result<PathBuf> {
     for ancestor in path.ancestors() {
-        let candidate = if ancestor.as_os_str().is_empty() {
+        let candidate = if ancestor.is_empty() {
             Path::new(".")
         } else {
             ancestor
@@ -2026,15 +2025,14 @@ fn copy_symlink(source: &Path, destination: &Path) -> io::Result<()> {
 }
 
 fn preserve_copied_metadata(destination: &Path, metadata: &fs::Metadata) -> io::Result<()> {
-    let atime = FileTime::from_last_access_time(metadata);
-    let mtime = FileTime::from_last_modification_time(metadata);
-
-    if metadata.file_type().is_symlink() {
-        filetime::set_symlink_file_times(destination, atime, mtime)?;
-        return Ok(());
+    let times = fs::FileTimes::new()
+        .set_accessed(metadata.accessed()?)
+        .set_modified(metadata.modified()?);
+    if metadata.is_symlink() {
+        return fs::set_times_nofollow(destination, times);
     }
 
-    filetime::set_file_times(destination, atime, mtime)?;
+    fs::set_times(destination, times)?;
     preserve_owner_best_effort(destination, metadata)?;
     // Grant group access only after the staged entry has its intended ownership.
     let permissions = metadata.permissions();
@@ -2433,7 +2431,6 @@ impl<'a> ProgressTracker<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use filetime::FileTime;
     use std::env;
     use std::fs;
     #[cfg(unix)]
@@ -3738,9 +3735,12 @@ mod tests {
 
         let source_file = source_dir.join("mtime.txt");
         fs::write(&source_file, "mtime").expect("source payload should be writable");
-        let expected_mtime = FileTime::from_unix_time(946_684_800, 0);
-        filetime::set_file_mtime(&source_file, expected_mtime)
-            .expect("source mtime should be settable");
+        let expected_mtime = UNIX_EPOCH + Duration::from_secs(946_684_800);
+        fs::set_times(
+            &source_file,
+            fs::FileTimes::new().set_modified(expected_mtime),
+        )
+        .expect("source mtime should be settable");
 
         let (command_tx, command_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
@@ -3763,10 +3763,9 @@ mod tests {
 
         let copied_metadata = fs::metadata(destination.join("mtime.txt"))
             .expect("copied metadata should be readable");
-        let copied_mtime = FileTime::from_last_modification_time(&copied_metadata);
+        let copied_mtime = copied_metadata.modified().unwrap();
         assert_eq!(
-            copied_mtime.unix_seconds(),
-            expected_mtime.unix_seconds(),
+            copied_mtime, expected_mtime,
             "copy should preserve source mtime"
         );
 
