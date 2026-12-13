@@ -79,7 +79,7 @@ pub use command_line::{
     CommandLineCompletionState, CommandLineInput, CommandLineModel, CommandLineSession,
     CompletionCancellation, CompletionCandidates, CompletionIntent, ForegroundShellRequest,
     OpenCompletion, PASTE_PAYLOAD_LIMIT_BYTES, PendingCompletion, ShellResolutionRequest,
-    ShellResolutionResponse, resolve_shell_request_blocking, sanitize_paste,
+    ShellResolutionResponse, resolve_shell_request_blocking, sanitize_paste, terminal_width,
 };
 pub use command_output::{CapturedCommand, CommandCaptureSpec, execute_command_capture};
 pub use configuration_files::{ConfigurationFile, ConfigurationFiles};

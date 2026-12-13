@@ -17,6 +17,12 @@ use crate::{
     AppCommand, AppState, PanelState, Route, current_user_home_directory, normalize_status_message,
 };
 
+/// Display width in terminal cells, matching Ratatui's `CellWidth`.
+pub fn terminal_width(text: &str) -> usize {
+    // unicode-width 0.2.2 treats halfwidth dakuten and handakuten as zero-width.
+    text.width() + text.matches(['\u{ff9e}', '\u{ff9f}']).count()
+}
+
 pub const COMMAND_BUFFER_LIMIT_BYTES: usize = 64 * 1024;
 pub const PASTE_PAYLOAD_LIMIT_BYTES: usize = 64 * 1024;
 pub const COMMAND_HISTORY_LIMIT_ENTRIES: usize = 2_000;
@@ -139,8 +145,7 @@ impl CommandLineModel {
     }
 
     pub fn visual_cursor(&self) -> usize {
-        // Use the same Unicode width table as Ratatui for cursor placement and mouse hit testing.
-        UnicodeWidthStr::width(&self.value()[..self.cursor_byte()])
+        terminal_width(&self.value()[..self.cursor_byte()])
     }
 
     pub fn visual_scroll(&self, width: usize) -> usize {
@@ -150,7 +155,7 @@ impl CommandLineModel {
             if scroll >= target {
                 break;
             }
-            scroll = scroll.saturating_add(UnicodeWidthStr::width(grapheme));
+            scroll = scroll.saturating_add(terminal_width(grapheme));
         }
         scroll
     }

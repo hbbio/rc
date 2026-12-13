@@ -27,7 +27,7 @@ use rc_core::{
     MenuState, NavigationMotion, NavigationTarget, PairInputField, PanelCommand,
     PanelListingFormat, PanelState, PanelViewMode, QuickCdSearchStatus, QuickViewState, Route,
     SelectionSizeState, SettingsScreenState, TreeLoadState, TreeState, ViewerState,
-    sanitize_display_field, top_menus,
+    sanitize_display_field, terminal_width, top_menus,
 };
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -38,7 +38,6 @@ use syntect::highlighting::{
 };
 use syntect::parsing::{ParseState, ScopeStack, SyntaxReference, SyntaxSet};
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
 
 use skin::{UiSkin, current_skin};
 pub use skin::{
@@ -193,7 +192,7 @@ fn render_command_line_status(
     let scroll = layout.scroll;
     let total_width = area.width as usize;
     let visible_value = display_column_slice(model.value(), scroll, input_width);
-    let visible_value_width = UnicodeWidthStr::width(visible_value.as_str());
+    let visible_value_width = terminal_width(&visible_value);
     let mut remaining = input_width.saturating_sub(visible_value_width);
 
     let base_style = skin.style("core", "_default_");
@@ -211,7 +210,7 @@ fn render_command_line_status(
         && let Some(suffix) = suggestion.strip_prefix(model.value())
     {
         let suffix = display_column_slice(suffix, 0, remaining);
-        remaining = remaining.saturating_sub(UnicodeWidthStr::width(suffix.as_str()));
+        remaining = remaining.saturating_sub(terminal_width(&suffix));
         spans.push(Span::styled(suffix, base_style.add_modifier(Modifier::DIM)));
     }
 
@@ -265,7 +264,7 @@ fn command_line_prompt_layout(
     );
     let prefix_budget = total_width.saturating_sub(1);
     let shell_prompt = fit_shell_prompt(&shell_label, prefix_budget);
-    let shell_width = UnicodeWidthStr::width(shell_prompt.as_str());
+    let shell_width = terminal_width(&shell_prompt);
     let cwd_budget = prefix_budget.saturating_sub(shell_width);
     let prefix = if cwd_budget > 1 {
         format!(
@@ -275,7 +274,7 @@ fn command_line_prompt_layout(
     } else {
         shell_prompt
     };
-    let prefix_width = UnicodeWidthStr::width(prefix.as_str()).min(total_width);
+    let prefix_width = terminal_width(&prefix).min(total_width);
     let input_width = total_width.saturating_sub(prefix_width);
     let scroll = model.visual_scroll(input_width.saturating_sub(1));
     CommandLinePromptLayout {
@@ -327,7 +326,7 @@ fn codepoint_for_display_column(value: &str, target: usize) -> usize {
     let mut column = 0_usize;
     let mut codepoints = 0_usize;
     for grapheme in value.graphemes(true) {
-        let width = UnicodeWidthStr::width(grapheme);
+        let width = terminal_width(grapheme);
         if target < column.saturating_add(width) {
             return codepoints;
         }
@@ -345,15 +344,14 @@ fn display_column_slice(value: &str, start: usize, width: usize) -> String {
     let mut output_width = 0_usize;
     let mut output = String::new();
     for grapheme in value.graphemes(true) {
-        let grapheme_width = UnicodeWidthStr::width(grapheme);
+        let grapheme_width = terminal_width(grapheme);
         let next_column = column.saturating_add(grapheme_width);
-        if next_column <= start {
+        if next_column <= start || column < start {
             column = next_column;
             continue;
         }
-        if column < start || output_width.saturating_add(grapheme_width) > width {
-            column = next_column;
-            continue;
+        if output_width.saturating_add(grapheme_width) > width {
+            break;
         }
         output.push_str(grapheme);
         output_width = output_width.saturating_add(grapheme_width);
@@ -639,13 +637,13 @@ fn render_command_line_button_bar(
         (String::from("Esc"), "Close"),
     ];
     let close = hints.pop().expect("command-line hints include close");
-    let close_width = UnicodeWidthStr::width(close.0.as_str()) + close.1.len();
+    let close_width = terminal_width(&close.0) + close.1.len();
     let available = usize::from(area.width);
     let mut visible = Vec::new();
     let mut used = 0_usize;
     for hint in hints {
         let separator = usize::from(!visible.is_empty());
-        let hint_width = UnicodeWidthStr::width(hint.0.as_str()) + hint.1.len();
+        let hint_width = terminal_width(&hint.0) + hint.1.len();
         let close_separator = 1;
         if used
             .saturating_add(separator)
@@ -831,8 +829,8 @@ fn format_panel_path_with_encoding(
 fn fit_panel_topline_titles(titles: PanelToplineTitles, width: usize) -> PanelToplineTitles {
     let path = sanitize_single_line(&titles.path);
     let summary = sanitize_single_line(&titles.summary);
-    let path_width = UnicodeWidthStr::width(path.as_str());
-    let summary_width = UnicodeWidthStr::width(summary.as_str());
+    let path_width = terminal_width(&path);
+    let summary_width = terminal_width(&summary);
 
     if summary_width == 0 {
         return PanelToplineTitles {
@@ -891,7 +889,7 @@ fn fit_single_line(text: impl AsRef<str>, width: usize) -> String {
     }
 
     let sanitized = sanitize_single_line(text.as_ref());
-    if UnicodeWidthStr::width(sanitized.as_str()) <= width {
+    if terminal_width(&sanitized) <= width {
         return sanitized;
     }
 
@@ -903,7 +901,7 @@ fn fit_single_line(text: impl AsRef<str>, width: usize) -> String {
     let mut truncated = String::new();
     let mut truncated_width = 0_usize;
     for grapheme in sanitized.graphemes(true) {
-        let grapheme_width = UnicodeWidthStr::width(grapheme);
+        let grapheme_width = terminal_width(grapheme);
         if truncated_width.saturating_add(grapheme_width) > prefix_width {
             break;
         }
@@ -911,7 +909,7 @@ fn fit_single_line(text: impl AsRef<str>, width: usize) -> String {
         truncated_width = truncated_width.saturating_add(grapheme_width);
     }
     truncated.push_str("...");
-    debug_assert!(UnicodeWidthStr::width(truncated.as_str()) <= width);
+    debug_assert!(terminal_width(&truncated) <= width);
     truncated
 }
 
@@ -4197,7 +4195,7 @@ mod tests {
             "e\u{301}e\u{301}..."
         );
         assert!(
-            unicode_width::UnicodeWidthStr::width(fit_single_line("你好世界", 5).as_str()) <= 5,
+            terminal_width(&fit_single_line("你好世界", 5)) <= 5,
             "truncated output should fit requested terminal width"
         );
     }
@@ -4401,8 +4399,8 @@ mod tests {
         for titles in samples {
             for width in 0..=128 {
                 let fitted = fit_panel_topline_titles(titles.clone(), width);
-                let path_width = UnicodeWidthStr::width(fitted.path.as_str());
-                let summary_width = UnicodeWidthStr::width(fitted.summary.as_str());
+                let path_width = terminal_width(&fitted.path);
+                let summary_width = terminal_width(&fitted.summary);
                 let gap_width = usize::from(!fitted.path.is_empty() && !fitted.summary.is_empty());
                 assert!(
                     path_width + gap_width + summary_width <= width,
@@ -4437,7 +4435,7 @@ mod tests {
             let fitted = fit_panel_topline_titles(titles.clone(), usize::from(interior_width));
             let rendered = render_panel_topline_to_text(fitted.clone(), interior_width);
             assert_eq!(
-                UnicodeWidthStr::width(rendered.as_str()),
+                terminal_width(&rendered),
                 usize::from(interior_width) + 2,
                 "rendered border width changed at interior width {interior_width}: {rendered:?}"
             );
@@ -4455,7 +4453,7 @@ mod tests {
                     .and_then(|line| line.strip_suffix(&format!("{}┐", fitted.summary)))
                     .expect("aligned titles should leave the border between them");
                 assert!(
-                    UnicodeWidthStr::width(between) >= PANEL_TOPLINE_GAP_WIDTH,
+                    terminal_width(between) >= PANEL_TOPLINE_GAP_WIDTH,
                     "titles touch at interior width {interior_width}: {rendered:?}"
                 );
             }
@@ -4983,6 +4981,40 @@ OpenConfirmDialog = f2
         assert!(!rendered.contains('\u{1b}'));
         assert!(rendered.contains("\\x1b"));
         assert!(!rendered.contains("line\nnext"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn halfwidth_kana_align_with_command_line_cursor_and_mouse() {
+        use rc_core::CommandLineInput;
+
+        for kana in ["ｶﾞ", "ﾊﾟ"] {
+            let mut app = AppState::new(env::current_dir().expect("cwd")).expect("app");
+            open_command_line_for_test(&mut app);
+            let value = format!("a{kana}x");
+            app.handle_command_line_input(CommandLineInput::Paste(value.clone()))
+                .expect("paste");
+            let session = app.command_line_session().expect("session");
+            let prefix = command_line_prompt_layout(&app, session, 200).prefix_width as u16;
+
+            // Scroll past the leading letter, then past the entire marked kana.
+            for (input_width, x_offset) in [(5, 3), (4, 2), (3, 0)] {
+                let width = prefix + input_width;
+                let mut terminal = Terminal::new(TestBackend::new(width, 8)).expect("terminal");
+                terminal.draw(|frame| render(frame, &app)).expect("render");
+                let cursor = terminal.get_cursor_position().expect("cursor");
+                let x = prefix + x_offset;
+                let buffer = terminal.backend().buffer();
+                assert_eq!(buffer[(x, cursor.y)].symbol(), "x", "{value}, {width}");
+                assert_eq!(cursor.x, x + 1, "{value}, {width}");
+                assert_eq!(command_line_cursor_for_column(&app, x, width), Some(3));
+                if x_offset >= 2 {
+                    assert_eq!(buffer[(x - 2, cursor.y)].symbol(), kana);
+                    assert_eq!(command_line_cursor_for_column(&app, x - 1, width), Some(1));
+                }
+            }
+            assert_eq!(display_column_slice(&value, 0, 2), "a");
+        }
     }
 
     #[cfg(unix)]

@@ -22,6 +22,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   unmaintained dependencies. Share one version of `miniz_oxide` for gzip
   decoding and disable unused features in `futures-util` and `tracing`.
 
+### Fixed
+
+- Keep the command-line cursor, mouse selection, and scrolling aligned with
+  halfwidth kana such as `ｶﾞ` and `ﾊﾟ`.
+
 ### Security
 
 - Require `serde_json` 1.0.157 or newer to address three deserialization
