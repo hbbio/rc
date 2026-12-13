@@ -29,7 +29,7 @@ open = { version = "5.4.1", features = ["shellexecute-on-windows"] }
 notify = "8.2"
 futures-util = "0.3"
 getrandom = "0.4"
-zbus = { version = "5.18", default-features = false, features = ["tokio"] }
+zbus = { version = "6.6", default-features = false, features = ["tokio", "proxy"] }
 serde_json = "1.0.157"
 tui-input = { version = "0.15.4", default-features = false }
 unicode-segmentation = "1.13"

@@ -1719,7 +1719,7 @@ fn open_with_desktop_portal(
     use std::os::fd::AsFd as _;
 
     use futures_util::StreamExt as _;
-    use zbus::zvariant::{Fd, OwnedObjectPath, OwnedValue, Value};
+    use zbus::{Fd, OwnedObjectPath, OwnedVariant, Variant};
 
     if cancel_flag.load(AtomicOrdering::Relaxed) || release_flag.load(AtomicOrdering::Relaxed) {
         return Err(desktop_launcher_canceled_error());
@@ -1761,9 +1761,9 @@ fn open_with_desktop_portal(
         )
         .await
         .map_err(|error| desktop_portal_error("failed to create the OpenURI proxy", error))?;
-        let mut options = HashMap::<&str, Value<'_>>::new();
-        options.insert("handle_token", Value::from(handle_token.as_str()));
-        options.insert("writable", Value::from(writeable));
+        let mut options = HashMap::<&str, Variant<'_>>::new();
+        options.insert("handle_token", Variant::from(handle_token.as_str()));
+        options.insert("writable", Variant::from(writeable));
         let arguments = ("", Fd::from(file.as_fd()), options);
         let open_request = open_proxy.call::<_, _, OwnedObjectPath>("OpenFile", &arguments);
         tokio::pin!(open_request);
@@ -1815,7 +1815,7 @@ fn open_with_desktop_portal(
                 return Err(desktop_launcher_canceled_error());
             }
         };
-        let (response_code, _results): (u32, HashMap<String, OwnedValue>) = response
+        let (response_code, _results): (u32, HashMap<String, OwnedVariant>) = response
             .body()
             .deserialize()
             .map_err(|error| desktop_portal_error("invalid portal response", error))?;
@@ -1855,14 +1855,14 @@ fn desktop_portal_handle_token() -> std::io::Result<String> {
 fn desktop_portal_request_path(
     connection: &zbus::Connection,
     handle_token: &str,
-) -> std::io::Result<zbus::zvariant::OwnedObjectPath> {
+) -> std::io::Result<zbus::OwnedObjectPath> {
     let sender = connection
         .unique_name()
         .ok_or_else(|| std::io::Error::other("session bus did not assign a unique name"))?
         .as_str()
         .trim_start_matches(':')
         .replace('.', "_");
-    zbus::zvariant::OwnedObjectPath::try_from(format!(
+    zbus::OwnedObjectPath::try_from(format!(
         "/org/freedesktop/portal/desktop/request/{sender}/{handle_token}"
     ))
     .map_err(|error| desktop_portal_error("failed to construct the portal request path", error))
@@ -1871,7 +1871,7 @@ fn desktop_portal_request_path(
 #[cfg(target_os = "linux")]
 async fn desktop_portal_request_proxy(
     connection: &zbus::Connection,
-    path: zbus::zvariant::OwnedObjectPath,
+    path: zbus::OwnedObjectPath,
 ) -> std::io::Result<zbus::Proxy<'static>> {
     zbus::Proxy::new_owned(
         connection.clone(),
