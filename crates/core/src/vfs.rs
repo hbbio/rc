@@ -151,9 +151,7 @@ impl Mount {
         return_to: VfsPath,
         backend: Arc<dyn Backend>,
     ) -> io::Result<Arc<Self>> {
-        if display_root.as_os_str().is_empty()
-            || display_root.as_os_str().as_encoded_bytes().contains(&0)
-        {
+        if display_root.is_empty() || display_root.as_os_str().as_encoded_bytes().contains(&0) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "invalid VFS display root",
@@ -504,7 +502,7 @@ impl VfsPath {
             Self::Archive { location, path } => {
                 let index = crate::archive::ArchiveIndex::open(location, cancel)?;
                 let member = location.member_path(path)?;
-                if member.as_os_str().is_empty() {
+                if member.is_empty() {
                     return Ok(FileEntry {
                         name: location
                             .archive

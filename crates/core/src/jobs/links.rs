@@ -29,7 +29,7 @@ fn relative_target(source: &Path, destination_parent: &Path) -> io::Result<PathB
     for component in &left[common..] {
         result.push(component.as_os_str());
     }
-    if result.as_os_str().is_empty() {
+    if result.is_empty() {
         result.push(".");
     }
     Ok(result)
@@ -122,7 +122,7 @@ pub(super) fn edit_symlinks(
     target: &Path,
     progress: &mut ProgressTracker<'_>,
 ) -> io::Result<()> {
-    if target.as_os_str().is_empty() {
+    if target.is_empty() {
         return Err(invalid("A symlink target cannot be empty"));
     }
     for path in paths {

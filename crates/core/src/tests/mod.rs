@@ -439,6 +439,7 @@ fn move_menu_selection_to_label(app: &mut AppState, label: &str) {
     panic!("menu entry '{label}' should exist");
 }
 
+#[cfg(unix)]
 fn submit_panelize_custom_command(app: &mut AppState, command: &str) {
     app.open_panelize_dialog();
     app.finish_dialog(DialogResult::ListboxSubmitted {

@@ -25,7 +25,7 @@ pub(crate) fn parse(source: &str) -> Result<Vec<Section>, String> {
             continue;
         }
         let error = |message: &str| format!("line {}: {message}", index + 1);
-        if let Some(name) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        if let Some(name) = line.strip_circumfix('[', ']') {
             if name.is_empty() || name.contains(['[', ']']) {
                 return Err(error("invalid section name"));
             }

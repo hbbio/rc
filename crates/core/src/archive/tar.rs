@@ -357,7 +357,7 @@ fn parse_u64(value: &[u8]) -> io::Result<u64> {
 fn parse_time(value: &[u8]) -> io::Result<SystemTime> {
     let text = std::str::from_utf8(value).map_err(io::Error::other)?;
     let negative = text.starts_with('-');
-    let text = text.strip_prefix('-').unwrap_or(text);
+    let text = text.trim_prefix('-');
     let (seconds, fraction) = text.split_once('.').unwrap_or((text, ""));
     let seconds = seconds.parse::<u64>().map_err(io::Error::other)?;
     if !fraction.bytes().all(|byte| byte.is_ascii_digit()) {

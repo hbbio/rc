@@ -217,7 +217,7 @@ pub(super) fn open_with_program(
     };
     let command = transport.command(&connection.endpoint, &program);
     let mut session = Session::open(command, &cancellation)?;
-    let directory = if connection.directory.as_os_str().is_empty() {
+    let directory = if connection.directory.is_empty() {
         Path::new(".")
     } else {
         &connection.directory

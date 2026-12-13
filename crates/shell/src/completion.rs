@@ -537,7 +537,7 @@ fn parse_fish_output(
     let mut finished = false;
     let mut candidates = CandidateCollector::default();
     for raw_line in output.lines() {
-        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        let line = raw_line.trim_suffix('\r');
         if !framed {
             if line == start_marker {
                 framed = true;

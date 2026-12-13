@@ -359,7 +359,7 @@ impl AppState {
 fn filesystem_root(path: &Path) -> PathBuf {
     path.ancestors()
         .last()
-        .filter(|root| !root.as_os_str().is_empty())
+        .filter(|root| !root.is_empty())
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from(std::path::MAIN_SEPARATOR.to_string()))
 }
@@ -463,7 +463,7 @@ pub(crate) fn lexically_normalize(path: &Path) -> PathBuf {
             },
         }
     }
-    if normalized.as_os_str().is_empty() {
+    if normalized.is_empty() {
         PathBuf::from(".")
     } else {
         normalized

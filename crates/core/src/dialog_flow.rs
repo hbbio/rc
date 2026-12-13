@@ -727,7 +727,7 @@ impl AppState {
                     return;
                 }
                 let destination = parse_destination_path(&source_base_dir, destination_input);
-                if destination.as_os_str().is_empty() {
+                if destination.is_empty() {
                     self.set_status("Copy/Move canceled: empty destination");
                     return;
                 }

@@ -491,7 +491,7 @@ fn login_shell_path() -> Option<PathBuf> {
         .ok()
         .flatten()
         .map(|user| user.shell)
-        .filter(|path| !path.as_os_str().is_empty())
+        .filter(|path| !path.is_empty())
 }
 
 #[cfg(test)]

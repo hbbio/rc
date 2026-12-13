@@ -57,13 +57,13 @@ fn prompt_protocol_is_fragment_safe_native_and_preserves_unrelated_output() {
 fn answer_queries(shell: &mut PersistentShell, query_tail: &mut Vec<u8>, bytes: &[u8]) {
     // A VT100 frontend answers device attributes before Fish's first prompt.
     query_tail.extend_from_slice(bytes);
-    if query_tail.windows(4).any(|bytes| bytes == b"\x1b[0c") {
+    if query_tail.array_windows().any(|bytes| bytes == b"\x1b[0c") {
         shell.write_response(b"\x1b[?1;2c").unwrap();
     }
-    if query_tail.windows(4).any(|bytes| bytes == b"\x1b[6n") {
+    if query_tail.array_windows().any(|bytes| bytes == b"\x1b[6n") {
         shell.write_response(b"\x1b[1;1R").unwrap();
     }
-    if query_tail.windows(4).any(|bytes| bytes == b"\x1b[?u") {
+    if query_tail.array_windows().any(|bytes| bytes == b"\x1b[?u") {
         shell.write_response(b"\x1b[?0u").unwrap();
     }
     query_tail.drain(..query_tail.len().saturating_sub(3));
@@ -189,7 +189,7 @@ fn persistent_shells_keep_state_report_cwd_and_accept_native_arguments() {
         shell.run_command("env | grep '^RC_NATIVE_HEX_'").unwrap();
         let (_, output) = wait_prompt(&mut shell, &mut query_tail);
         assert!(
-            !output.windows(14).any(|part| part == b"RC_NATIVE_HEX_"),
+            !output.array_windows().any(|part| part == b"RC_NATIVE_HEX_"),
             "{name}: leaked native environment"
         );
         shell.write(b"unfinished").unwrap();
@@ -213,7 +213,10 @@ fn persistent_shells_keep_state_report_cwd_and_accept_native_arguments() {
         assert_ne!(prompt.exit_status, 0, "{name}: syntax error must fail");
         shell.run_command("printf 'RECOVERED'").unwrap();
         let (_, output) = wait_prompt(&mut shell, &mut query_tail);
-        assert!(output.windows(9).any(|part| part == b"RECOVERED"), "{name}");
+        assert!(
+            output.array_windows().any(|part| part == b"RECOVERED"),
+            "{name}"
+        );
         for cycle in 0..8 {
             shell
                 .run_command(if cycle % 2 == 0 {
@@ -232,7 +235,9 @@ fn persistent_shells_keep_state_report_cwd_and_accept_native_arguments() {
             shell.run_command("printf 'CANCEL_RECOVERY'").unwrap();
             let (_, output) = wait_prompt(&mut shell, &mut query_tail);
             assert!(
-                output.windows(15).any(|part| part == b"CANCEL_RECOVERY"),
+                output
+                    .array_windows()
+                    .any(|part| part == b"CANCEL_RECOVERY"),
                 "{name}"
             );
         }

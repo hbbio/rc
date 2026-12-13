@@ -1797,7 +1797,7 @@ pub(crate) fn canonical_panel_paths(
     cwd: &Path,
     home_directory: Option<&Path>,
 ) -> (Option<PathBuf>, Option<PathBuf>) {
-    let Some(home_directory) = home_directory.filter(|path| !path.as_os_str().is_empty()) else {
+    let Some(home_directory) = home_directory.filter(|path| !path.is_empty()) else {
         return (None, None);
     };
     (

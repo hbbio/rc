@@ -167,8 +167,8 @@ fn panelized_stdout_entry(
     cancel_flag: Option<&AtomicBool>,
 ) -> io::Result<Option<FileEntry>> {
     ensure_panel_refresh_not_canceled(cancel_flag)?;
-    let line = raw_line.strip_suffix(b"\n").unwrap_or(raw_line);
-    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    let line = raw_line.trim_suffix(b"\n");
+    let line = line.trim_suffix(b"\r");
     if line.is_empty() {
         return Ok(None);
     }

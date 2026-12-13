@@ -299,7 +299,7 @@ fn parse_hotlist_entry(value: &str) -> Option<HotlistEntry> {
     let (label, path) = value.split_once('\t')?;
     let label = unescape_settings_field(label)?;
     let path = PathBuf::from(unescape_settings_field(path)?);
-    if path.as_os_str().is_empty() {
+    if path.is_empty() {
         return None;
     }
     if label.is_empty() {
