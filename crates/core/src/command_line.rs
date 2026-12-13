@@ -139,9 +139,7 @@ impl CommandLineModel {
     }
 
     pub fn visual_cursor(&self) -> usize {
-        // tui-input 0.15 uses a newer unicode-width table than Ratatui 0.28. Calculate
-        // presentation metrics with the workspace table so editing, rendering, and mouse hit
-        // testing all agree on the same terminal columns.
+        // Use the same Unicode width table as Ratatui for cursor placement and mouse hit testing.
         UnicodeWidthStr::width(&self.value()[..self.cursor_byte()])
     }
 
@@ -1760,10 +1758,10 @@ mod tests {
         let mut model = model_with_history();
         model.insert_paste("a☰").expect("test text should insert");
 
-        // unicode-width 0.1 (used by Ratatui 0.28) treats U+2630 as one column, while
-        // tui-input's 0.2 dependency treats it as two. The public model must match Ratatui.
-        assert_eq!(model.visual_cursor(), 2);
-        assert_eq!(model.visual_scroll(1), 1);
+        // Ratatui treats U+2630 as two columns. Scrolling must skip the entire glyph.
+        assert_eq!(model.visual_cursor(), 3);
+        assert_eq!(model.visual_scroll(2), 1);
+        assert_eq!(model.visual_scroll(1), 3);
     }
 
     #[test]

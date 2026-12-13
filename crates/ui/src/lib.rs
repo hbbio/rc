@@ -1070,7 +1070,7 @@ fn render_full_panel_entries(
     )
     .header(header)
     .style(skin.style("core", "_default_"))
-    .highlight_style(panel_selection_style(panel, active, skin))
+    .row_highlight_style(panel_selection_style(panel, active, skin))
     .column_spacing(1);
 
     let mut table_state = TableState::default();
@@ -1267,7 +1267,7 @@ fn render_long_panel_entries(
     )
     .header(header)
     .style(skin.style("core", "_default_"))
-    .highlight_style(panel_selection_style(panel, active, skin))
+    .row_highlight_style(panel_selection_style(panel, active, skin))
     .column_spacing(1);
 
     let mut table_state = TableState::default();
@@ -1310,7 +1310,7 @@ fn render_user_panel_entries(
                 .style(skin.style("core", "header")),
         )
         .style(skin.style("core", "_default_"))
-        .highlight_style(panel_selection_style(panel, active, skin))
+        .row_highlight_style(panel_selection_style(panel, active, skin))
         .column_spacing(1);
     let mut state = TableState::default();
     state.select(Some(
@@ -2534,7 +2534,7 @@ fn render_jobs_screen(frame: &mut Frame, state: &AppState, skin: &UiSkin) {
     )
     .header(header)
     .style(skin.style("dialog", "_default_"))
-    .highlight_style(skin.style("core", "selected"))
+    .row_highlight_style(skin.style("core", "selected"))
     .highlight_symbol(">> ")
     .block(Block::default().borders(Borders::NONE).title(format!(
         "Up/Down select | Enter output | {cancel} cancel | {close} close"

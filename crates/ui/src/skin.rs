@@ -17,8 +17,8 @@ static BORDER_SYMBOL_POOL: OnceLock<Mutex<HashMap<String, &'static str>>> = Once
 pub struct UiSkin {
     name: String,
     styles: HashMap<String, HashMap<String, Style>>,
-    panel_border_set: border::Set,
-    dialog_border_set: border::Set,
+    panel_border_set: border::Set<'static>,
+    dialog_border_set: border::Set<'static>,
 }
 
 impl UiSkin {
@@ -26,11 +26,11 @@ impl UiSkin {
         &self.name
     }
 
-    pub fn panel_border_set(&self) -> border::Set {
+    pub fn panel_border_set(&self) -> border::Set<'static> {
         self.panel_border_set
     }
 
-    pub fn dialog_border_set(&self) -> border::Set {
+    pub fn dialog_border_set(&self) -> border::Set<'static> {
         self.dialog_border_set
     }
 
@@ -509,7 +509,7 @@ fn parse_hex_nibble(ch: char) -> Option<u8> {
     ch.to_digit(16).map(|digit| digit as u8)
 }
 
-fn parse_border_set(lines: &HashMap<String, String>, use_double: bool) -> border::Set {
+fn parse_border_set(lines: &HashMap<String, String>, use_double: bool) -> border::Set<'static> {
     let fallback = if use_double {
         border::DOUBLE
     } else {
