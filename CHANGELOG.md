@@ -7,6 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- In Rename/Move, editing the name now keeps files in their original
+  directories unless you chose a destination. Press `F6` again to restore
+  or clear the destination. The dialog previews the result before you commit.
+- Choose **File → Rename in place** or bind `RenameInPlace` to start on the
+  filename with its extension preserved.
+
 ## [0.4.0] - 2026-12-13
 
 ### Breaking changes

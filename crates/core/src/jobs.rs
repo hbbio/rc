@@ -265,6 +265,17 @@ impl JobRequest {
             }
             Self::MeasureArchiveSelection { .. } => JobKind::MeasureSelection,
             Self::Copy { .. } => JobKind::Copy,
+            Self::Move {
+                sources,
+                destination_dir,
+                destination_names: Some(_),
+                ..
+            } if sources
+                .iter()
+                .all(|path| path.parent() == Some(destination_dir)) =>
+            {
+                JobKind::Rename
+            }
             Self::Move { .. } => JobKind::Move,
             Self::Delete { .. } => JobKind::Delete,
             Self::Mkdir { .. } => JobKind::Mkdir,
@@ -370,26 +381,26 @@ impl JobRequest {
                 destination_names,
                 ..
             } => {
-                let destination_suffix = match destination_names {
-                    Some(destination_names) if !destination_names.is_empty() => {
-                        format!(
-                            " with custom names [{}]",
-                            destination_names
-                                .iter()
-                                .map(|name| rc_shell::encode_path_text(name))
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        )
-                    }
-                    Some(_) => String::from(""),
-                    None => String::from(""),
+                let action = match (self.kind(), destination_names) {
+                    (JobKind::Rename, _) => "rename",
+                    (_, Some(_)) => "move and rename",
+                    _ => "move",
                 };
+                if let (Some(names), [source]) = (destination_names, sources.as_slice())
+                    && let [name] = names.as_slice()
+                {
+                    return format!(
+                        "{action} {} -> {} [{}]",
+                        rc_shell::encode_path_text(source.file_name().unwrap_or_default()),
+                        rc_shell::encode_path_text(destination_dir.join(name).as_os_str()),
+                        overwrite.label()
+                    );
+                }
                 format!(
-                    "move {} item(s) -> {} [{}]{}",
+                    "{action} {} item(s) -> {} [{}]",
                     sources.len(),
-                    destination_dir.to_string_lossy(),
+                    rc_shell::encode_path_text(destination_dir.as_os_str()),
                     overwrite.label(),
-                    destination_suffix
                 )
             }
             Self::Delete { targets } => format!("delete {} item(s)", targets.len()),
@@ -1370,14 +1381,16 @@ fn build_move_plan<'a>(
         .collect()
 }
 
-fn validate_custom_destination_name(destination_name: &std::ffi::OsStr) -> io::Result<()> {
+pub(crate) fn validate_custom_destination_name(
+    destination_name: &std::ffi::OsStr,
+) -> io::Result<()> {
     let path = Path::new(destination_name);
     let mut components = path.components();
     let is_single_normal_component = matches!(
         (components.next(), components.next()),
         (Some(Component::Normal(component)), None) if component == path.as_os_str()
     );
-    if is_single_normal_component {
+    if is_single_normal_component && !destination_name.as_encoded_bytes().contains(&0) {
         return Ok(());
     }
 

@@ -452,8 +452,8 @@ impl AppState {
         self.jobs.status_counts()
     }
 
-    pub(crate) fn reject_virtual_transfer_destination(&mut self, destination: &Path) -> bool {
-        let virtual_destination = (destination.is_relative()
+    pub(crate) fn is_virtual_transfer_destination(&self, destination: &Path) -> bool {
+        (destination.is_relative()
             && destination
                 .as_os_str()
                 .as_encoded_bytes()
@@ -468,7 +468,11 @@ impl AppState {
                         .location()
                         .resolve_identity(destination.to_path_buf())
                         .is_ok()
-                });
+                })
+    }
+
+    pub(crate) fn reject_virtual_transfer_destination(&mut self, destination: &Path) -> bool {
+        let virtual_destination = self.is_virtual_transfer_destination(destination);
         if virtual_destination {
             self.set_status("VFS destinations are read-only; choose a local destination directory");
         }

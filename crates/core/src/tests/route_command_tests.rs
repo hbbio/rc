@@ -186,10 +186,7 @@ fn renmov_single_file_default_name_queues_plain_move() {
             };
             assert!(matches!(
                 dialog.action(),
-                Some(PendingDialogAction::TransferDestination {
-                    new_name_uses_shell_pattern: false,
-                    ..
-                })
+                Some(PendingDialogAction::RenMov(_))
             ));
             pair_input.second_value.clone()
         }
@@ -352,10 +349,7 @@ fn renmov_multiple_selection_can_rename_by_wildcard_pattern() {
     };
     assert!(matches!(
         dialog.action(),
-        Some(PendingDialogAction::TransferDestination {
-            new_name_uses_shell_pattern: true,
-            ..
-        })
+        Some(PendingDialogAction::RenMov(_))
     ));
     app.finish_dialog(DialogResult::PairInputSubmitted {
         first: destination.to_string_lossy().into_owned(),
@@ -1427,4 +1421,225 @@ fn app_command_mapping_is_context_aware() {
         AppCommand::from_key_command(KeyContext::ViewerHex, &KeyCommand::ToggleHex),
         Some(AppCommand::ViewerToggleHex)
     );
+}
+
+fn renmov_fixture() -> (tempfile::TempDir, AppState) {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("report.txt");
+    fs::write(&file, "report").unwrap();
+    let other = root.path().join("other");
+    fs::create_dir(&other).unwrap();
+    let mut app = app_with_loaded_panels(root.path().to_owned());
+    app.settings_mut().confirmation.confirm_overwrite = false;
+    app.panels[1].cwd = other;
+    set_active_panel_cursor_to_path(&mut app, &file);
+    (root, app)
+}
+
+fn renmov_type(app: &mut AppState, text: &str) {
+    for ch in text.chars() {
+        app.apply(AppCommand::DialogInputChar(ch)).unwrap();
+    }
+}
+
+#[test]
+fn renmov_tab_without_edits_keeps_the_default_move() {
+    for tab in [false, true] {
+        let (root, mut app) = renmov_fixture();
+        app.apply(AppCommand::Move).unwrap();
+        if tab {
+            app.apply(AppCommand::DialogFocusNext).unwrap();
+        }
+        assert_eq!(app.renmov_preview().unwrap().action, Some("Move"));
+        app.apply(AppCommand::DialogAccept).unwrap();
+        drain_background(&mut app);
+        assert!(!root.path().join("report.txt").exists());
+        assert_eq!(
+            fs::read(root.path().join("other/report.txt")).unwrap(),
+            b"report"
+        );
+    }
+}
+
+#[test]
+fn renmov_name_edit_keeps_extension_and_only_moves_when_explicit() {
+    for toggle in [false, true] {
+        let (root, mut app) = renmov_fixture();
+        app.apply(AppCommand::Move).unwrap();
+        app.apply(AppCommand::DialogFocusNext).unwrap();
+        renmov_type(&mut app, "annual");
+        assert_eq!(app.renmov_preview().unwrap().action, Some("Rename"));
+        if toggle {
+            assert!(app.handle_renmov_key(KeyChord::new(KeyCode::F(6))));
+            assert_eq!(app.renmov_preview().unwrap().action, Some("Move & rename"));
+        }
+        renmov_type(&mut app, "-report");
+        let expected = if toggle {
+            "other/annual-report.txt"
+        } else {
+            "annual-report.txt"
+        };
+        let path = root.path().join(expected);
+        assert_eq!(
+            PathBuf::from(rc_shell::decode_path_text(
+                &app.renmov_preview().unwrap().detail
+            )),
+            path
+        );
+        app.apply(AppCommand::DialogAccept).unwrap();
+        let job = app.jobs.last_job().expect("submitted job");
+        if toggle {
+            assert_eq!(job.kind, JobKind::Move);
+            assert!(job.summary.starts_with("move and rename"));
+        } else {
+            assert_eq!(job.kind, JobKind::Rename);
+            assert!(job.summary.starts_with("rename"));
+        }
+        drain_background(&mut app);
+        assert_eq!(fs::read(path).unwrap(), b"report");
+        assert!(!root.path().join("report.txt").exists());
+    }
+}
+
+#[test]
+fn renmov_explicit_destination_survives_toggle_and_name_edits() {
+    let (root, mut app) = renmov_fixture();
+    let chosen = root.path().join("other2");
+    fs::create_dir(&chosen).unwrap();
+    app.apply(AppCommand::Move).unwrap();
+    renmov_type(&mut app, "2");
+    assert_eq!(app.renmov_preview().unwrap().action, Some("Move"));
+    app.apply(AppCommand::DialogFocusNext).unwrap();
+    renmov_type(&mut app, "new");
+    assert_eq!(app.renmov_preview().unwrap().action, Some("Move & rename"));
+    for action in ["Rename", "Move & rename"] {
+        assert!(app.handle_renmov_key(KeyChord::new(KeyCode::F(6))));
+        assert_eq!(app.renmov_preview().unwrap().action, Some(action));
+    }
+    app.apply(AppCommand::DialogAccept).unwrap();
+    drain_background(&mut app);
+    assert_eq!(fs::read(chosen.join("new.txt")).unwrap(), b"report");
+}
+
+#[test]
+fn renmov_reverting_name_never_reactivates_the_other_panel() {
+    let (root, mut app) = renmov_fixture();
+    app.apply(AppCommand::Move).unwrap();
+    app.apply(AppCommand::DialogFocusNext).unwrap();
+    app.apply(AppCommand::DialogBackspace).unwrap();
+    renmov_type(&mut app, "report");
+    app.apply(AppCommand::DialogAccept).unwrap();
+    assert_eq!(app.renmov_preview().unwrap().detail, "No changes");
+    assert!(app.take_pending_worker_commands().is_empty());
+    app.apply(AppCommand::DialogCancel).unwrap();
+    assert!(root.path().join("report.txt").exists());
+}
+
+#[test]
+fn renmov_same_directory_focuses_name_and_invalid_edits_stay_open() {
+    let (root, mut app) = renmov_fixture();
+    app.panels[1].cwd = root.path().to_owned();
+    app.apply(AppCommand::Move).unwrap();
+    assert_eq!(app.renmov_preview().unwrap().detail, "No changes");
+    renmov_type(&mut app, "new/");
+    app.apply(AppCommand::DialogAccept).unwrap();
+    assert!(app.renmov_preview().unwrap().action.is_none());
+    assert!(app.take_pending_worker_commands().is_empty());
+    app.apply(AppCommand::DialogBackspace).unwrap();
+    app.apply(AppCommand::DialogAccept).unwrap();
+    drain_background(&mut app);
+    assert!(root.path().join("new.txt").exists());
+}
+
+#[test]
+fn renmov_cleared_destination_is_in_place_and_honors_overwrite_policy() {
+    let (root, mut app) = renmov_fixture();
+    app.settings_mut().confirmation.confirm_overwrite = true;
+    app.apply(AppCommand::Move).unwrap();
+    for _ in rc_shell::encode_path_text(app.panels[1].cwd.as_os_str()).chars() {
+        app.apply(AppCommand::DialogBackspace).unwrap();
+    }
+    app.apply(AppCommand::DialogAccept).unwrap();
+    assert_eq!(app.renmov_preview().unwrap().detail, "No changes");
+    app.apply(AppCommand::DialogFocusNext).unwrap();
+    renmov_type(&mut app, "new");
+    app.apply(AppCommand::DialogAccept).unwrap();
+    assert!(matches!(app.top_route(), Route::Dialog(d) if d.title == "Overwrite Policy"));
+    app.apply(AppCommand::DialogCancel).unwrap();
+    assert!(app.take_pending_worker_commands().is_empty());
+    assert!(root.path().join("report.txt").exists());
+}
+
+#[test]
+fn renmov_batch_pattern_preserves_individual_parents() {
+    let (root, mut app) = renmov_fixture();
+    let second = root.path().join("sub/second.txt");
+    fs::create_dir(second.parent().unwrap()).unwrap();
+    fs::write(&second, "second").unwrap();
+    let panel = app.active_panel_mut();
+    panel.toggle_tag_on_cursor();
+    panel
+        .entries
+        .push(FileEntry::file("second.txt".to_owned(), second, 6, None));
+    panel.cursor = panel.entries.len() - 1;
+    panel.toggle_tag_on_cursor();
+    app.apply(AppCommand::Move).unwrap();
+    app.apply(AppCommand::DialogFocusNext).unwrap();
+    renmov_type(&mut app, ".bak");
+    let preview = app.renmov_preview().unwrap();
+    assert_eq!(preview.action, Some("Rename"));
+    assert!(preview.example.unwrap().contains("2 items"));
+    assert!(preview.detail.ends_with(".txt.bak"));
+    app.apply(AppCommand::DialogAccept).unwrap();
+    drain_background(&mut app);
+    assert_eq!(
+        fs::read(root.path().join("report.txt.bak")).unwrap(),
+        b"report"
+    );
+    assert_eq!(
+        fs::read(root.path().join("sub/second.txt.bak")).unwrap(),
+        b"second"
+    );
+}
+
+#[test]
+fn renmov_selects_the_whole_name_for_dotfiles_and_dotted_directories() {
+    for (name, directory) in [(".profile", false), ("docs.v1", true)] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(name);
+        if directory {
+            fs::create_dir(&path).unwrap();
+        } else {
+            fs::write(&path, "test").unwrap();
+        }
+        let mut app = app_with_loaded_panels(root.path().to_owned());
+        set_active_panel_cursor_to_path(&mut app, &path);
+        app.apply(AppCommand::Move).unwrap();
+        assert_eq!(app.renmov_preview().unwrap().name_selection, 0..name.len());
+        renmov_type(&mut app, "draft");
+        assert!(app.renmov_preview().unwrap().detail.ends_with("draft"));
+    }
+}
+
+#[test]
+fn renmov_relative_destination_and_grapheme_edits_match_the_preview() {
+    let (root, mut app) = renmov_fixture();
+    app.apply(AppCommand::Move).unwrap();
+    assert!(app.handle_renmov_key(KeyChord::new(KeyCode::F(6))));
+    renmov_type(&mut app, "other");
+    app.apply(AppCommand::DialogFocusNext).unwrap();
+    renmov_type(&mut app, "abｶﾞ");
+    app.apply(AppCommand::DialogBackspace).unwrap();
+    assert!(app.handle_renmov_key(KeyChord::new(KeyCode::Left)));
+    assert!(app.handle_renmov_key(KeyChord::new(KeyCode::Delete)));
+    let expected = root.path().join("other/a.txt");
+    assert_eq!(
+        PathBuf::from(rc_shell::decode_path_text(
+            &app.renmov_preview().unwrap().detail
+        )),
+        expected
+    );
+    app.apply(AppCommand::DialogAccept).unwrap();
+    drain_background(&mut app);
+    assert_eq!(fs::read(expected).unwrap(), b"report");
 }

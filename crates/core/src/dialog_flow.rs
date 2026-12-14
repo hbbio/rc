@@ -1,3 +1,5 @@
+pub(crate) mod renmov;
+
 use rc_shell::{decode_path_text, encode_path_text};
 use std::path::{Path, PathBuf};
 
@@ -32,7 +34,7 @@ impl AppState {
             AppCommand::AdvancedChown => {
                 self.open_metadata_dialog(crate::metadata_change::MetadataAction::Advanced)
             }
-            AppCommand::OpenConfirmDialog => self.start_rename_dialog(),
+            AppCommand::OpenConfirmDialog => self.start_renmov(true),
             AppCommand::OpenInputDialog => self.start_mkdir_dialog(),
             AppCommand::OpenQuickCd => self.start_quick_cd_dialog(),
             AppCommand::OpenListboxDialog => self.start_overwrite_policy_dialog(),
@@ -213,62 +215,6 @@ impl AppState {
         true
     }
 
-    pub(crate) fn start_move_dialog(&mut self) {
-        let sources = self.selected_operation_paths();
-        if sources.is_empty() {
-            self.set_status("Copy/Move requires a selected or tagged entry");
-            return;
-        }
-
-        let destination_dir = self.passive_panel().cwd.clone();
-        let source_base_dir = self.active_panel().cwd.clone();
-        self.start_move_dialog_for_paths(
-            sources,
-            source_base_dir,
-            destination_dir,
-            OperationOrigin::Panel(self.active_panel),
-        );
-    }
-
-    fn start_move_dialog_for_paths(
-        &mut self,
-        sources: Vec<PathBuf>,
-        source_base_dir: PathBuf,
-        destination_dir: PathBuf,
-        origin: OperationOrigin,
-    ) {
-        let new_name_uses_shell_pattern = sources.len() > 1;
-        let default_name = if new_name_uses_shell_pattern {
-            most_common_file_extension_pattern(&sources)
-        } else {
-            sources
-                .first()
-                .and_then(|source| source.file_name())
-                .map(encode_path_text)
-                .unwrap_or_else(|| String::from("*"))
-        };
-        let dialog = DialogState::pair_input_with_default(
-            "Move",
-            "Destination directory:",
-            encode_path_text(destination_dir.as_os_str()),
-            "New name:",
-            &default_name,
-            &default_name,
-        );
-        self.push_dialog(
-            dialog,
-            PendingDialogAction::TransferDestination {
-                kind: TransferKind::Move,
-                sources,
-                source_base_dir,
-                new_name_default: Some(default_name),
-                new_name_uses_shell_pattern,
-                origin,
-            },
-        );
-        self.set_status("Move: choose destination and new name");
-    }
-
     fn start_transfer_dialog(&mut self, kind: TransferKind) {
         let sources = self.selected_operation_paths();
         if sources.is_empty() {
@@ -309,8 +255,6 @@ impl AppState {
                 kind,
                 sources,
                 source_base_dir,
-                new_name_default: None,
-                new_name_uses_shell_pattern: false,
                 origin,
             },
         );
@@ -359,29 +303,6 @@ impl AppState {
         self.set_status("Confirm quit");
     }
 
-    pub(crate) fn start_rename_dialog(&mut self) {
-        let Some(entry) = self.selected_non_parent_entry() else {
-            self.set_status("Rename requires a selected entry");
-            return;
-        };
-        let tagged_count = self.active_panel().tagged_count();
-        if tagged_count > 1 {
-            self.set_status("Rename supports a single selected entry");
-            return;
-        }
-
-        let source = entry.path.clone();
-        let current_name = source
-            .file_name()
-            .map(encode_path_text)
-            .unwrap_or_else(|| entry.name.clone());
-        self.push_dialog(
-            DialogState::input("Rename/Move", "New name:", current_name),
-            PendingDialogAction::RenameEntry { source },
-        );
-        self.set_status("Rename/Move: enter new name");
-    }
-
     pub(crate) fn start_mkdir_dialog(&mut self) {
         let base_dir = self.active_panel().cwd.clone();
         self.start_mkdir_dialog_at(base_dir, OperationOrigin::Panel(self.active_panel));
@@ -425,6 +346,11 @@ impl AppState {
     }
 
     pub(crate) fn finish_dialog(&mut self, result: DialogResult) {
+        if let DialogResult::PairInputSubmitted { first, second } = &result
+            && self.submit_renmov(first, second)
+        {
+            return;
+        }
         let pending = match self.routes.last() {
             Some(Route::Dialog(_)) => match self.routes.pop() {
                 Some(Route::Dialog(mut dialog)) => dialog.take_action(),
@@ -629,38 +555,10 @@ impl AppState {
                 self.set_status("Mkdir canceled");
             }
             (
-                Some(PendingDialogAction::RenameEntry { source }),
-                DialogResult::InputSubmitted(value),
-            ) => {
-                let value = value.trim();
-                if value.is_empty() {
-                    self.set_status("Rename canceled: empty name");
-                    return;
-                }
-                let Some(parent) = source.parent() else {
-                    self.set_status("Rename failed: source has no parent directory");
-                    return;
-                };
-                let destination = parent.join(decode_path_text(value));
-                if destination == source {
-                    self.set_status("Rename skipped: name unchanged");
-                    return;
-                }
-                self.queue_worker_job_request(JobRequest::Rename {
-                    source,
-                    destination,
-                });
-            }
-            (Some(PendingDialogAction::RenameEntry { .. }), DialogResult::Canceled) => {
-                self.set_status("Rename canceled");
-            }
-            (
                 Some(PendingDialogAction::TransferDestination {
                     kind,
                     sources,
                     source_base_dir,
-                    new_name_default: _,
-                    new_name_uses_shell_pattern: _,
                     origin,
                 }),
                 DialogResult::InputSubmitted(value),
@@ -702,128 +600,19 @@ impl AppState {
                 }
             }
             (
-                Some(PendingDialogAction::TransferDestination {
-                    kind,
-                    sources,
-                    source_base_dir,
-                    new_name_default,
-                    new_name_uses_shell_pattern,
-                    origin,
-                }),
-                DialogResult::PairInputSubmitted { first, second },
-            ) => {
-                if kind != TransferKind::Move {
-                    self.set_status("Copy does not support rename input");
-                    return;
-                }
-                let destination_input = first.trim();
-                if destination_input.is_empty() {
-                    self.set_status("Copy/Move canceled: empty destination");
-                    return;
-                }
-                if self.reject_virtual_transfer_destination(Path::new(&decode_path_text(
-                    destination_input,
-                ))) {
-                    return;
-                }
-                let destination = parse_destination_path(&source_base_dir, destination_input);
-                if destination.is_empty() {
-                    self.set_status("Copy/Move canceled: empty destination");
-                    return;
-                }
-                let default_new_name = new_name_default.as_deref().unwrap_or_default();
-                let new_name = second.as_str();
-                if new_name.is_empty() {
-                    self.set_status("Rename canceled: empty name");
-                    return;
-                }
-                if default_new_name == new_name {
-                    if self.settings.confirmation.confirm_overwrite {
-                        let selected = overwrite_policy_index(self.overwrite_policy());
-                        self.push_dialog(
-                            DialogState::listbox(
-                                "Overwrite Policy",
-                                overwrite_policy_items(),
-                                selected,
-                            ),
-                            PendingDialogAction::TransferOverwrite {
-                                kind,
-                                sources,
-                                destination_dir: destination,
-                                origin,
-                            },
-                        );
-                        self.set_status("Choose overwrite policy");
-                    } else {
-                        self.queue_copy_or_move_job(
-                            kind,
-                            sources,
-                            destination,
-                            self.overwrite_policy(),
-                            origin,
-                        );
-                    }
-                    return;
-                }
-
-                let rename_destinations = rename_sources(
-                    &sources,
-                    default_new_name,
-                    new_name,
-                    new_name_uses_shell_pattern,
-                );
-                if self.settings.confirmation.confirm_overwrite {
-                    let selected = overwrite_policy_index(self.overwrite_policy());
-                    self.push_dialog(
-                        DialogState::listbox(
-                            "Overwrite Policy",
-                            overwrite_policy_items(),
-                            selected,
-                        ),
-                        PendingDialogAction::TransferRenameOverwrite {
-                            kind,
-                            sources,
-                            destination_dir: destination,
-                            destination_names: rename_destinations,
-                            origin,
-                        },
-                    );
-                    self.set_status("Choose overwrite policy");
-                } else {
-                    self.queue_copy_or_move_job_with_names(
-                        kind,
-                        sources,
-                        destination,
-                        rename_destinations,
-                        self.overwrite_policy(),
-                        origin,
-                    );
-                }
-            }
-            (
-                Some(PendingDialogAction::TransferRenameOverwrite {
-                    kind,
-                    sources,
-                    destination_dir,
-                    destination_names,
-                    origin,
-                }),
+                Some(PendingDialogAction::RenMovOverwrite { batches, origin }),
                 DialogResult::ListboxSubmitted { index, .. },
             ) => {
                 let overwrite = index
                     .map(overwrite_policy_from_index)
                     .unwrap_or(self.overwrite_policy());
-                self.queue_copy_or_move_job_with_names(
-                    kind,
-                    sources,
-                    destination_dir,
-                    destination_names,
-                    overwrite,
-                    origin,
-                );
+                self.queue_move_batches(batches, overwrite, origin);
             }
-            (Some(PendingDialogAction::TransferRenameOverwrite { .. }), DialogResult::Canceled) => {
-                self.set_status("Copy/Move canceled");
+            (
+                Some(PendingDialogAction::RenMov(_) | PendingDialogAction::RenMovOverwrite { .. }),
+                DialogResult::Canceled,
+            ) => {
+                self.set_status("Rename/Move canceled");
             }
             (Some(PendingDialogAction::TransferDestination { .. }), DialogResult::Canceled) => {
                 self.set_status("Copy/Move canceled");
@@ -1156,6 +945,9 @@ impl AppState {
         let Some(Route::Dialog(dialog)) = self.routes.last_mut() else {
             return;
         };
+        if dialog.edit_renmov(event) {
+            return;
+        }
         let preview_skin = matches!(dialog.action(), Some(PendingDialogAction::SetSkin { .. }))
             && matches!(event, DialogEvent::MoveUp | DialogEvent::MoveDown);
         let transition = dialog.handle_event(event);
