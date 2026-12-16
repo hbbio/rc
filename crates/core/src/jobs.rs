@@ -1194,13 +1194,13 @@ fn execute_job(
             overwrite,
         } => copy_paths(&sources, &destination_dir, overwrite, progress),
         JobRequest::Move {
-            sources,
-            destination_dir,
-            destination_names,
+            ref sources,
+            ref destination_dir,
+            ref destination_names,
             overwrite,
         } => move_paths(
-            &sources,
-            &destination_dir,
+            sources,
+            (request.kind() != JobKind::Rename).then_some(destination_dir.as_path()),
             destination_names.as_deref(),
             overwrite,
             progress,
@@ -1298,7 +1298,7 @@ fn copy_paths(
 
 fn move_paths(
     sources: &[PathBuf],
-    destination_dir: &Path,
+    destination_dir: Option<&Path>,
     destination_names: Option<&[std::ffi::OsString]>,
     overwrite: OverwritePolicy,
     progress: &mut ProgressTracker<'_>,
@@ -1319,7 +1319,12 @@ fn move_paths(
     for planned_move in move_plan {
         let source = planned_move.source;
         progress.ensure_not_canceled()?;
-        let source_totals = measure_path_totals(source, progress.cancel_flag.as_ref())?;
+        let source_totals = if destination_dir.is_none() {
+            // Renaming a directory entry requires no access to its contents.
+            JobTotals { items: 1, bytes: 0 }
+        } else {
+            measure_path_totals(source, progress.cancel_flag.as_ref())?
+        };
         let destination = if is_case_only_rename(source, &planned_move.destination)? {
             ResolvedDestination {
                 path: planned_move.destination,
@@ -1351,13 +1356,16 @@ struct PlannedMove<'a> {
 
 fn build_move_plan<'a>(
     sources: &'a [PathBuf],
-    destination_dir: &Path,
+    destination_dir: Option<&Path>,
     destination_names: Option<&[std::ffi::OsString]>,
 ) -> io::Result<Vec<PlannedMove<'a>>> {
     sources
         .iter()
         .enumerate()
         .map(|(index, source)| {
+            let destination_dir = destination_dir.or_else(|| source.parent()).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "rename source has no parent")
+            })?;
             let destination = match destination_names {
                 Some(destination_names) => {
                     let destination_name = &destination_names[index];
@@ -2285,6 +2293,10 @@ fn measure_request_totals(request: &JobRequest, cancel_flag: &AtomicBool) -> io:
             location, sources, ..
         } => archive_extract::measure_archive_totals(location, sources, cancel_flag),
         JobRequest::Copy { sources, .. } => measure_paths_totals(sources, cancel_flag),
+        JobRequest::Move { sources, .. } if request.kind() == JobKind::Rename => Ok(JobTotals {
+            items: sources.len() as u64,
+            bytes: 0,
+        }),
         JobRequest::Move { sources, .. } => measure_paths_totals(sources, cancel_flag),
         JobRequest::Delete { targets } => measure_paths_totals(targets, cancel_flag),
         JobRequest::Mkdir { .. }

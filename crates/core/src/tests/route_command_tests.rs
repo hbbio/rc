@@ -1478,6 +1478,35 @@ fn renmov_panelized_file_moves_to_panel_cwd_when_both_panels_match() {
     assert_eq!(fs::read(root.path().join("a.txt")).unwrap(), b"nested");
 }
 
+#[cfg(unix)]
+#[test]
+fn renmov_renames_directory_without_reading_descendants() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let old = root.path().join("old");
+    let new = root.path().join("new");
+    fs::create_dir_all(old.join("private")).unwrap();
+    fs::write(old.join("private/file.txt"), "contents").unwrap();
+    let mut app = app_with_loaded_panels(root.path().to_owned());
+    app.settings_mut().confirmation.confirm_overwrite = false;
+    set_active_panel_cursor_to_path(&mut app, &old);
+    app.apply(AppCommand::OpenConfirmDialog).unwrap();
+    renmov_type(&mut app, "new");
+    app.apply(AppCommand::DialogAccept).unwrap();
+    let id = app.jobs.last_job().unwrap().id;
+    fs::set_permissions(old.join("private"), fs::Permissions::from_mode(0o000)).unwrap();
+    drain_background(&mut app);
+    let parent = if old.exists() { &old } else { &new };
+    fs::set_permissions(parent.join("private"), fs::Permissions::from_mode(0o700)).unwrap();
+
+    let job = app.jobs.job(id).unwrap();
+    assert_eq!(job.status, JobStatus::Succeeded, "{:?}", job.last_error);
+    assert_eq!(job.progress.as_ref().unwrap().items_total, 1);
+    assert!(!old.exists());
+    assert_eq!(fs::read(new.join("private/file.txt")).unwrap(), b"contents");
+}
+
 #[test]
 fn renmov_tab_without_edits_keeps_the_default_move() {
     for tab in [false, true] {
