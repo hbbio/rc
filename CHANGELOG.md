@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-16
+
 ### Changed
 
 - In Rename/Move, editing the name now keeps files in their original
@@ -14,6 +16,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   or clear the destination. The dialog previews the result before you commit.
 - Choose **File → Rename in place** or bind `RenameInPlace` to start on the
   filename with its extension preserved.
+- Batch renames check the entire selection for conflicts before changing any
+  names, including files reached through directory symlinks. Renaming a
+  directory in place no longer scans its contents.
+- For panelized results, `F6` uses the selected files’ parent directories to
+  decide whether to offer a move or a rename.
 
 ## [0.4.0] - 2026-12-13
 
@@ -318,7 +325,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Added bounded, cancelable, request-correlated background work throughout expensive
   filesystem workflows.
 
-[Unreleased]: https://github.com/hbbio/rc/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/hbbio/rc/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/hbbio/rc/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/hbbio/rc/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/hbbio/rc/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/hbbio/rc/compare/v0.2.2...v0.3.0
