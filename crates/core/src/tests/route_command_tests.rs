@@ -1442,6 +1442,42 @@ fn renmov_type(app: &mut AppState, text: &str) {
     }
 }
 
+fn select_panelized_paths(app: &mut AppState, paths: &[&str]) {
+    let panel = app.active_panel_mut();
+    panel.source = PanelListingSource::FindResults {
+        query: String::from("*"),
+        base_dir: panel.cwd.clone(),
+        paths: paths.iter().map(PathBuf::from).collect(),
+    };
+    panel.refresh().unwrap();
+    assert_eq!(panel.entries.len(), paths.len());
+    if paths.len() > 1 {
+        for index in 0..paths.len() {
+            panel.cursor = index;
+            panel.toggle_tag_on_cursor();
+        }
+    }
+}
+
+#[test]
+fn renmov_panelized_file_moves_to_panel_cwd_when_both_panels_match() {
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir(root.path().join("sub")).unwrap();
+    let source = root.path().join("sub/a.txt");
+    fs::write(&source, "nested").unwrap();
+    let mut app = app_with_loaded_panels(root.path().to_owned());
+    app.settings_mut().confirmation.confirm_overwrite = false;
+    select_panelized_paths(&mut app, &["sub/a.txt"]);
+
+    app.apply(AppCommand::Move).unwrap();
+    assert_eq!(app.renmov_preview().unwrap().action, Some("Move"));
+    app.apply(AppCommand::DialogAccept).unwrap();
+    drain_background(&mut app);
+
+    assert!(!source.exists());
+    assert_eq!(fs::read(root.path().join("a.txt")).unwrap(), b"nested");
+}
+
 #[test]
 fn renmov_tab_without_edits_keeps_the_default_move() {
     for tab in [false, true] {

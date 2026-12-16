@@ -77,9 +77,7 @@ impl AppState {
             .filter(|parent| sources.iter().all(|path| path.parent() == Some(*parent)))
             .map(Path::to_owned);
         let destination = &self.passive_panel().cwd;
-        let keep = in_place
-            || destination == &self.active_panel().cwd
-            || common_parent.as_ref() == Some(destination);
+        let keep = in_place || common_parent.as_ref() == Some(destination);
         let mut dialog = DialogState::pair_input_with_default(
             "Rename / Move",
             "Destination directory:",
