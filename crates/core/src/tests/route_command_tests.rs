@@ -1480,6 +1480,39 @@ fn renmov_panelized_file_moves_to_panel_cwd_when_both_panels_match() {
 
 #[cfg(unix)]
 #[test]
+fn renmov_rejects_overwrite_of_another_selected_source_through_a_directory_alias() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("a.txt");
+    let second = root.path().join("a.txt.bak");
+    fs::write(&first, "FIRST").unwrap();
+    fs::write(&second, "SECOND").unwrap();
+    std::os::unix::fs::symlink(root.path(), root.path().join("alias")).unwrap();
+    let mut app = app_with_loaded_panels(root.path().to_owned());
+    select_panelized_paths(&mut app, &["a.txt", "alias/a.txt.bak"]);
+    app.settings_mut().confirmation.confirm_overwrite = true;
+    app.set_overwrite_policy(OverwritePolicy::Overwrite);
+    app.apply(AppCommand::OpenConfirmDialog).unwrap();
+    renmov_type(&mut app, ".bak");
+    app.apply(AppCommand::DialogAccept).unwrap();
+    app.apply(AppCommand::DialogAccept).unwrap();
+    let id = app.jobs.last_job().unwrap().id;
+    drain_background(&mut app);
+
+    assert_eq!(fs::read(first).unwrap(), b"FIRST");
+    assert_eq!(fs::read(second).unwrap(), b"SECOND");
+    assert!(!root.path().join("a.txt.bak.bak").exists());
+    let job = app.jobs.job(id).unwrap();
+    assert_eq!(job.status, JobStatus::Failed);
+    assert!(
+        job.last_error
+            .as_deref()
+            .unwrap()
+            .contains("destination is another selected source")
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn renmov_renames_directory_without_reading_descendants() {
     use std::os::unix::fs::PermissionsExt;
 
@@ -1641,13 +1674,9 @@ fn renmov_batch_pattern_preserves_individual_parents() {
     let second = root.path().join("sub/second.txt");
     fs::create_dir(second.parent().unwrap()).unwrap();
     fs::write(&second, "second").unwrap();
-    let panel = app.active_panel_mut();
-    panel.toggle_tag_on_cursor();
-    panel
-        .entries
-        .push(FileEntry::file("second.txt".to_owned(), second, 6, None));
-    panel.cursor = panel.entries.len() - 1;
-    panel.toggle_tag_on_cursor();
+    fs::write(root.path().join("sub/second.txt.bak"), "previous").unwrap();
+    select_panelized_paths(&mut app, &["report.txt", "sub/second.txt"]);
+    app.set_overwrite_policy(OverwritePolicy::Overwrite);
     app.apply(AppCommand::Move).unwrap();
     app.apply(AppCommand::DialogFocusNext).unwrap();
     renmov_type(&mut app, ".bak");
@@ -1655,8 +1684,17 @@ fn renmov_batch_pattern_preserves_individual_parents() {
     assert_eq!(preview.action, Some("Rename"));
     assert!(preview.example.unwrap().contains("2 items"));
     assert!(preview.detail.ends_with(".txt.bak"));
+    let previous_jobs = app.jobs.jobs().len();
     app.apply(AppCommand::DialogAccept).unwrap();
+    assert_eq!(app.jobs.jobs().len(), previous_jobs + 1);
+    let id = app.jobs.last_job().unwrap().id;
     drain_background(&mut app);
+    let job = app.jobs.job(id).unwrap();
+    assert_eq!(job.kind, JobKind::Rename);
+    assert_eq!(job.summary, "rename 2 item(s) in place [overwrite]");
+    assert_eq!(job.status, JobStatus::Succeeded);
+    let progress = job.progress.as_ref().unwrap();
+    assert_eq!((progress.items_total, progress.bytes_total), (2, 0));
     assert_eq!(
         fs::read(root.path().join("report.txt.bak")).unwrap(),
         b"report"

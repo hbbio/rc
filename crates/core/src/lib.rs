@@ -2242,7 +2242,7 @@ enum PendingDialogAction {
     },
     RenMov(Box<dialog_flow::renmov::RenMov>),
     RenMovOverwrite {
-        batches: Vec<dialog_flow::renmov::MoveBatch>,
+        plan: dialog_flow::renmov::MovePlan,
         origin: OperationOrigin,
     },
     TransferOverwrite {

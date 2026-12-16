@@ -600,13 +600,13 @@ impl AppState {
                 }
             }
             (
-                Some(PendingDialogAction::RenMovOverwrite { batches, origin }),
+                Some(PendingDialogAction::RenMovOverwrite { plan, origin }),
                 DialogResult::ListboxSubmitted { index, .. },
             ) => {
                 let overwrite = index
                     .map(overwrite_policy_from_index)
                     .unwrap_or(self.overwrite_policy());
-                self.queue_move_batches(batches, overwrite, origin);
+                self.queue_move_plan(plan, overwrite, origin);
             }
             (
                 Some(PendingDialogAction::RenMov(_) | PendingDialogAction::RenMovOverwrite { .. }),

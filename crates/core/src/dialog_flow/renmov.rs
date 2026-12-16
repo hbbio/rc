@@ -16,8 +16,8 @@ pub(crate) struct RenMov {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct MoveBatch {
-    directory: PathBuf,
+pub(crate) struct MovePlan {
+    directory: Option<PathBuf>,
     sources: Vec<PathBuf>,
     names: Option<Vec<OsString>>,
 }
@@ -310,7 +310,7 @@ impl RenMov {
         Ok(Target { directory, rename })
     }
 
-    fn into_batches(self, target: Target, second: &str) -> Vec<MoveBatch> {
+    fn into_plan(self, target: Target, second: &str) -> MovePlan {
         let names = target.rename.then(|| {
             rename_sources(
                 &self.sources,
@@ -319,34 +319,11 @@ impl RenMov {
                 self.sources.len() > 1,
             )
         });
-        if let Some(directory) = target.directory.or(self.common_parent) {
-            return vec![MoveBatch {
-                directory,
-                sources: self.sources,
-                names,
-            }];
+        MovePlan {
+            directory: target.directory.or(self.common_parent),
+            sources: self.sources,
+            names,
         }
-
-        // Panelized results may span several folders. Each worker job has one
-        // destination directory, but the user chooses an overwrite policy once.
-        let mut groups = std::collections::BTreeMap::new();
-        for (source, name) in self
-            .sources
-            .into_iter()
-            .zip(names.expect("in-place rename"))
-        {
-            let parent = source.parent().expect("validated file name");
-            let batch = groups
-                .entry(parent.to_owned())
-                .or_insert_with(|| MoveBatch {
-                    directory: parent.to_owned(),
-                    sources: Vec::new(),
-                    names: None,
-                });
-            batch.sources.push(source);
-            batch.names.get_or_insert_default().push(name);
-        }
-        groups.into_values().collect()
     }
 }
 
@@ -371,7 +348,7 @@ impl AppState {
             unreachable!()
         };
         let origin = editor.origin;
-        let batches = editor.into_batches(target, second);
+        let plan = editor.into_plan(target, second);
         if self.settings.confirmation.confirm_overwrite {
             self.push_dialog(
                 DialogState::listbox(
@@ -379,40 +356,31 @@ impl AppState {
                     overwrite_policy_items(),
                     overwrite_policy_index(self.overwrite_policy()),
                 ),
-                PendingDialogAction::RenMovOverwrite { batches, origin },
+                PendingDialogAction::RenMovOverwrite { plan, origin },
             );
             self.set_status("Choose overwrite policy");
         } else {
-            self.queue_move_batches(batches, self.overwrite_policy(), origin);
+            self.queue_move_plan(plan, self.overwrite_policy(), origin);
         }
         true
     }
 
-    pub(super) fn queue_move_batches(
+    pub(super) fn queue_move_plan(
         &mut self,
-        batches: Vec<MoveBatch>,
+        plan: MovePlan,
         overwrite: OverwritePolicy,
         origin: OperationOrigin,
     ) {
-        for batch in batches {
-            if let Some(names) = batch.names {
-                self.queue_copy_or_move_job_with_names(
-                    TransferKind::Move,
-                    batch.sources,
-                    batch.directory,
-                    names,
-                    overwrite,
-                    origin,
-                );
-            } else {
-                self.queue_copy_or_move_job(
-                    TransferKind::Move,
-                    batch.sources,
-                    batch.directory,
-                    overwrite,
-                    origin,
-                );
-            }
+        if let Some(names) = plan.names {
+            self.queue_move_job_with_names(plan.sources, plan.directory, names, overwrite, origin);
+        } else {
+            self.queue_copy_or_move_job(
+                TransferKind::Move,
+                plan.sources,
+                plan.directory.expect("a plain move has a destination"),
+                overwrite,
+                origin,
+            );
         }
     }
 }

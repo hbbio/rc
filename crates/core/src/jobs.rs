@@ -172,6 +172,9 @@ pub enum JobRequest {
         destination_dir: PathBuf,
         overwrite: OverwritePolicy,
     },
+    /// Move into a shared directory, optionally changing each file name.
+    /// With custom names, an empty directory keeps each source in its own
+    /// parent. Use `.` to target the process working directory explicitly.
     Move {
         sources: Vec<PathBuf>,
         destination_dir: PathBuf,
@@ -270,9 +273,10 @@ impl JobRequest {
                 destination_dir,
                 destination_names: Some(_),
                 ..
-            } if sources
-                .iter()
-                .all(|path| path.parent() == Some(destination_dir)) =>
+            } if destination_dir.is_empty()
+                || sources
+                    .iter()
+                    .all(|path| path.parent() == Some(destination_dir)) =>
             {
                 JobKind::Rename
             }
@@ -381,7 +385,8 @@ impl JobRequest {
                 destination_names,
                 ..
             } => {
-                let action = match (self.kind(), destination_names) {
+                let kind = self.kind();
+                let action = match (kind, destination_names) {
                     (JobKind::Rename, _) => "rename",
                     (_, Some(_)) => "move and rename",
                     _ => "move",
@@ -389,10 +394,22 @@ impl JobRequest {
                 if let (Some(names), [source]) = (destination_names, sources.as_slice())
                     && let [name] = names.as_slice()
                 {
+                    let destination = if kind == JobKind::Rename {
+                        source.with_file_name(name)
+                    } else {
+                        destination_dir.join(name)
+                    };
                     return format!(
                         "{action} {} -> {} [{}]",
                         rc_shell::encode_path_text(source.file_name().unwrap_or_default()),
-                        rc_shell::encode_path_text(destination_dir.join(name).as_os_str()),
+                        rc_shell::encode_path_text(destination.as_os_str()),
+                        overwrite.label()
+                    );
+                }
+                if kind == JobKind::Rename && destination_dir.is_empty() {
+                    return format!(
+                        "rename {} item(s) in place [{}]",
+                        sources.len(),
                         overwrite.label()
                     );
                 }

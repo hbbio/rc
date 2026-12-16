@@ -542,39 +542,36 @@ impl AppState {
         self.queue_filesystem_job(request, origin);
     }
 
-    pub(crate) fn queue_copy_or_move_job_with_names(
+    pub(crate) fn queue_move_job_with_names(
         &mut self,
-        kind: TransferKind,
         sources: Vec<PathBuf>,
-        destination_dir: PathBuf,
+        destination_dir: Option<PathBuf>,
         destination_names: Vec<std::ffi::OsString>,
         overwrite: OverwritePolicy,
         origin: OperationOrigin,
     ) {
-        if kind == TransferKind::Copy {
-            self.queue_copy_or_move_job(kind, sources, destination_dir, overwrite, origin);
-            return;
-        }
-        if self.reject_virtual_transfer_destination(&destination_dir) {
-            return;
-        }
         if matches!(origin, OperationOrigin::Panel(panel) if self.panels[panel.index()].is_virtual())
         {
             self.set_status("Archives are read-only; choose a local destination directory");
             return;
         }
-        let request = match kind {
-            TransferKind::Copy => JobRequest::Copy {
-                sources,
-                destination_dir,
-                overwrite,
-            },
-            TransferKind::Move => JobRequest::Move {
-                sources,
-                destination_dir,
-                destination_names: Some(destination_names),
-                overwrite,
-            },
+        let read_only = match destination_dir.as_deref() {
+            Some(directory) => self.reject_virtual_transfer_destination(directory),
+            None => sources
+                .iter()
+                .filter_map(|source| source.parent())
+                .any(|parent| self.reject_virtual_transfer_destination(parent)),
+        };
+        if read_only {
+            return;
+        }
+        // Keep the entire selection together. Different parent paths can
+        // reach the same directory, so validating separate jobs is unsafe.
+        let request = JobRequest::Move {
+            sources,
+            destination_dir: destination_dir.unwrap_or_default(),
+            destination_names: Some(destination_names),
+            overwrite,
         };
         self.queue_filesystem_job(request, origin);
     }
