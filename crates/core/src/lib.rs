@@ -2115,6 +2115,7 @@ impl SettingsEntry {
 enum SettingsEntryAction {
     CycleDefaultOverwritePolicy,
     ToggleMacosOptionSymbols,
+    ToggleChangeDirectoryOnExit,
     ToggleLayoutShowMenuBar,
     ToggleLayoutShowButtonBar,
     ToggleLayoutShowDebugStatus,

@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- `-P`/`--printwd FILE` writes the active panel's directory to a file on exit, so a shell function can change to it. This can be turned off in Options > Configuration ("Change directory on exit").
+
 ## [0.4.0] - 2026-12-13
 
 ### Breaking changes
