@@ -446,6 +446,11 @@ fn apply_rc_settings_ini(settings: &mut Settings, source: &str) {
                     settings.configuration.macos_option_symbols = parsed;
                 }
             }
+            ("configuration", "change_directory_on_exit") => {
+                if let Some(parsed) = parse_bool(value) {
+                    settings.configuration.change_directory_on_exit = parsed;
+                }
+            }
             ("configuration", "editor_command") => {
                 settings.configuration.editor_command =
                     (!value.is_empty()).then(|| value.to_string());
@@ -801,6 +806,10 @@ fn render_rc_settings_ini(settings: &Settings) -> String {
     lines.push(format!(
         "macos_option_symbols={}",
         settings.configuration.macos_option_symbols
+    ));
+    lines.push(format!(
+        "change_directory_on_exit={}",
+        settings.configuration.change_directory_on_exit
     ));
     lines.push(format!(
         "editor_command={}",

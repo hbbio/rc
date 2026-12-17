@@ -99,6 +99,13 @@ impl MouseClickTracker {
     about = "A fast asynchronous TUI file manager inspired by Midnight Commander"
 )]
 struct Cli {
+    #[arg(
+        short = 'P',
+        long,
+        value_name = "FILE",
+        help = "On exit, write the active panel's directory to FILE"
+    )]
+    printwd: Option<PathBuf>,
     #[arg(long, default_value_t = 200)]
     tick_rate_ms: u64,
     #[arg(long)]
@@ -210,7 +217,19 @@ fn main() -> Result<()> {
         Duration::from_millis(cli.tick_rate_ms),
         &skin_runtime,
         tracing_log_path,
-    )
+    )?;
+
+    if let Some(file) = cli.printwd.as_deref()
+        && state.settings().configuration.change_directory_on_exit
+    {
+        write_last_directory(file, state.active_panel().local_directory())?;
+    }
+    Ok(())
+}
+
+fn write_last_directory(file: &Path, directory: &Path) -> Result<()> {
+    fs::write(file, directory.as_os_str().as_encoded_bytes())
+        .with_context(|| format!("failed to write directory to '{}'", file.display()))
 }
 
 fn tracing_log_path(
@@ -3381,6 +3400,7 @@ mod tests {
         let cli = Cli {
             tick_rate_ms: 200,
             path: None,
+            printwd: None,
             skin: Some(String::from("cli-skin")),
             import_mc_skin: false,
             skin_dir: Some(PathBuf::from("/cli/skins")),
@@ -3418,6 +3438,7 @@ mod tests {
         let cli = Cli {
             tick_rate_ms: 200,
             path: None,
+            printwd: None,
             skin: None,
             import_mc_skin: false,
             skin_dir: None,

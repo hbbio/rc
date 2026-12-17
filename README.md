@@ -29,6 +29,25 @@ rc
 
 The Cargo package is `rust-commander`; the executable is `rc`.
 
+## Change directory on exit
+
+Use '-P FILE' ('--printwd FILE') to make 'rc' write the active panel's directory to 'FILE' when it exits. Add this function to '~/.bashrc' or '~/.zshrc' so your shell follows it:
+
+```bash
+rc() {
+    local file dir
+    file="$(mktemp)" || return
+    command rc --printwd "$file" "$@"
+    IFS= read -r -d '' dir < "$file"
+    rm -f -- "$file"
+    if [ -n "$dir" ]; then
+        cd -- "$dir"
+    fi
+}
+```
+
+The behavior can be turned ff in Option > Configuration > "Chenge directory on exit". Without the shell function, this option does not change your shell's directory. 
+
 ## Current scope
 
 The persistent shell, remote connections, and extfs integration are Unix-only. Further Windows support is deferred in the [roadmap](ROADMAP.md).
