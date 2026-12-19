@@ -79,6 +79,10 @@ File operations:\n\
   {{fm_move}} move cursor\n\
   {{fm_toggle_tag}} toggle selection\n\
   {{fm_file_ops}} copy/move/delete\n\
+  Rename/Move opens with the other panel as the destination. Edit the name\n\
+  to rename in place. Press F6 again to restore the destination or clear it.\n\
+  A directory you edit stays set. For tagged files, * keeps the matched text.\n\
+  File > Rename in place starts on the name. Bind RenameInPlace in [filemanager].\n\
   File menu: Chmod, Chown, and Advanced chown apply to selected/tagged entries.\n\
   Chmod: octal modes or u/g/o/a clauses, e.g. u+rw,g-w,o=r. No recursion.\n\
   Chown: account names or numeric IDs; blank fields keep existing values.\n\

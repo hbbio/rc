@@ -26,19 +26,24 @@ fn rename_dialog_defaults_and_submitted_names_preserve_native_paths() {
     let Route::Dialog(dialog) = app.top_route() else {
         panic!("rename dialog");
     };
-    let DialogKind::Input(input) = &dialog.kind else {
+    let DialogKind::PairInput(input) = &dialog.kind else {
         panic!("rename input");
     };
-    assert_eq!(decode_path_text(&input.value), path.file_name().unwrap());
-    let value = input.value.clone();
-    app.finish_dialog(DialogResult::InputSubmitted(value));
-    assert!(app.status_line.contains("unchanged"));
-    app.apply(AppCommand::OpenConfirmDialog).unwrap();
-    app.finish_dialog(DialogResult::InputSubmitted(r"renamed\xFE.rs".into()));
+    assert_eq!(
+        decode_path_text(&input.second_value),
+        path.file_name().unwrap()
+    );
+    app.apply(AppCommand::DialogAccept).unwrap();
+    assert_eq!(app.status_line, "No changes");
+    for ch in r"renamed\xFE".chars() {
+        app.apply(AppCommand::DialogInputChar(ch)).unwrap();
+    }
+    app.apply(AppCommand::DialogAccept).unwrap();
     let requests = app.take_pending_worker_commands();
     assert!(requests.iter().any(|request| matches!(request, WorkerCommand::Run(job)
-        if matches!(&job.request, JobRequest::Rename { source, destination }
-            if source == &path && destination.file_name() == Some(OsString::from_vec(b"renamed\xfe.rs".to_vec()).as_os_str())))));
+        if matches!(&job.request, JobRequest::Move { sources, destination_dir, destination_names: Some(names), .. }
+            if sources == std::slice::from_ref(&path) && destination_dir == root.path()
+                && names == &vec![OsString::from_vec(b"renamed\xfe.rs".to_vec())]))));
 }
 
 #[test]

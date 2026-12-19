@@ -172,6 +172,9 @@ pub enum JobRequest {
         destination_dir: PathBuf,
         overwrite: OverwritePolicy,
     },
+    /// Move into a shared directory, optionally changing each file name.
+    /// With custom names, an empty directory keeps each source in its own
+    /// parent. Use `.` to target the process working directory explicitly.
     Move {
         sources: Vec<PathBuf>,
         destination_dir: PathBuf,
@@ -265,6 +268,18 @@ impl JobRequest {
             }
             Self::MeasureArchiveSelection { .. } => JobKind::MeasureSelection,
             Self::Copy { .. } => JobKind::Copy,
+            Self::Move {
+                sources,
+                destination_dir,
+                destination_names: Some(_),
+                ..
+            } if destination_dir.is_empty()
+                || sources
+                    .iter()
+                    .all(|path| path.parent() == Some(destination_dir)) =>
+            {
+                JobKind::Rename
+            }
             Self::Move { .. } => JobKind::Move,
             Self::Delete { .. } => JobKind::Delete,
             Self::Mkdir { .. } => JobKind::Mkdir,
@@ -370,26 +385,39 @@ impl JobRequest {
                 destination_names,
                 ..
             } => {
-                let destination_suffix = match destination_names {
-                    Some(destination_names) if !destination_names.is_empty() => {
-                        format!(
-                            " with custom names [{}]",
-                            destination_names
-                                .iter()
-                                .map(|name| rc_shell::encode_path_text(name))
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        )
-                    }
-                    Some(_) => String::from(""),
-                    None => String::from(""),
+                let kind = self.kind();
+                let action = match (kind, destination_names) {
+                    (JobKind::Rename, _) => "rename",
+                    (_, Some(_)) => "move and rename",
+                    _ => "move",
                 };
+                if let (Some(names), [source]) = (destination_names, sources.as_slice())
+                    && let [name] = names.as_slice()
+                {
+                    let destination = if kind == JobKind::Rename {
+                        source.with_file_name(name)
+                    } else {
+                        destination_dir.join(name)
+                    };
+                    return format!(
+                        "{action} {} -> {} [{}]",
+                        rc_shell::encode_path_text(source.file_name().unwrap_or_default()),
+                        rc_shell::encode_path_text(destination.as_os_str()),
+                        overwrite.label()
+                    );
+                }
+                if kind == JobKind::Rename && destination_dir.is_empty() {
+                    return format!(
+                        "rename {} item(s) in place [{}]",
+                        sources.len(),
+                        overwrite.label()
+                    );
+                }
                 format!(
-                    "move {} item(s) -> {} [{}]{}",
+                    "{action} {} item(s) -> {} [{}]",
                     sources.len(),
-                    destination_dir.to_string_lossy(),
+                    rc_shell::encode_path_text(destination_dir.as_os_str()),
                     overwrite.label(),
-                    destination_suffix
                 )
             }
             Self::Delete { targets } => format!("delete {} item(s)", targets.len()),
@@ -1183,13 +1211,13 @@ fn execute_job(
             overwrite,
         } => copy_paths(&sources, &destination_dir, overwrite, progress),
         JobRequest::Move {
-            sources,
-            destination_dir,
-            destination_names,
+            ref sources,
+            ref destination_dir,
+            ref destination_names,
             overwrite,
         } => move_paths(
-            &sources,
-            &destination_dir,
+            sources,
+            (request.kind() != JobKind::Rename).then_some(destination_dir.as_path()),
             destination_names.as_deref(),
             overwrite,
             progress,
@@ -1287,7 +1315,7 @@ fn copy_paths(
 
 fn move_paths(
     sources: &[PathBuf],
-    destination_dir: &Path,
+    destination_dir: Option<&Path>,
     destination_names: Option<&[std::ffi::OsString]>,
     overwrite: OverwritePolicy,
     progress: &mut ProgressTracker<'_>,
@@ -1308,7 +1336,12 @@ fn move_paths(
     for planned_move in move_plan {
         let source = planned_move.source;
         progress.ensure_not_canceled()?;
-        let source_totals = measure_path_totals(source, progress.cancel_flag.as_ref())?;
+        let source_totals = if destination_dir.is_none() {
+            // Renaming a directory entry requires no access to its contents.
+            JobTotals { items: 1, bytes: 0 }
+        } else {
+            measure_path_totals(source, progress.cancel_flag.as_ref())?
+        };
         let destination = if is_case_only_rename(source, &planned_move.destination)? {
             ResolvedDestination {
                 path: planned_move.destination,
@@ -1340,13 +1373,16 @@ struct PlannedMove<'a> {
 
 fn build_move_plan<'a>(
     sources: &'a [PathBuf],
-    destination_dir: &Path,
+    destination_dir: Option<&Path>,
     destination_names: Option<&[std::ffi::OsString]>,
 ) -> io::Result<Vec<PlannedMove<'a>>> {
     sources
         .iter()
         .enumerate()
         .map(|(index, source)| {
+            let destination_dir = destination_dir.or_else(|| source.parent()).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "rename source has no parent")
+            })?;
             let destination = match destination_names {
                 Some(destination_names) => {
                     let destination_name = &destination_names[index];
@@ -1370,14 +1406,16 @@ fn build_move_plan<'a>(
         .collect()
 }
 
-fn validate_custom_destination_name(destination_name: &std::ffi::OsStr) -> io::Result<()> {
+pub(crate) fn validate_custom_destination_name(
+    destination_name: &std::ffi::OsStr,
+) -> io::Result<()> {
     let path = Path::new(destination_name);
     let mut components = path.components();
     let is_single_normal_component = matches!(
         (components.next(), components.next()),
         (Some(Component::Normal(component)), None) if component == path.as_os_str()
     );
-    if is_single_normal_component {
+    if is_single_normal_component && !destination_name.as_encoded_bytes().contains(&0) {
         return Ok(());
     }
 
@@ -2272,6 +2310,10 @@ fn measure_request_totals(request: &JobRequest, cancel_flag: &AtomicBool) -> io:
             location, sources, ..
         } => archive_extract::measure_archive_totals(location, sources, cancel_flag),
         JobRequest::Copy { sources, .. } => measure_paths_totals(sources, cancel_flag),
+        JobRequest::Move { sources, .. } if request.kind() == JobKind::Rename => Ok(JobTotals {
+            items: sources.len() as u64,
+            bytes: 0,
+        }),
         JobRequest::Move { sources, .. } => measure_paths_totals(sources, cancel_flag),
         JobRequest::Delete { targets } => measure_paths_totals(targets, cancel_flag),
         JobRequest::Mkdir { .. }

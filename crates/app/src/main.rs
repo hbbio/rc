@@ -852,6 +852,9 @@ fn handle_key(
                 .flatten()
         })
     });
+    if context == KeyContext::Input && command.is_none() && state.handle_renmov_key(chord) {
+        return Ok(false);
+    }
     if command.is_none() && tree_input_command.is_none() && listbox_space_command.is_none() {
         if context == KeyContext::FileManagerXMap {
             state.clear_xmap();
@@ -4257,6 +4260,43 @@ mod tests {
         assert_eq!(state.active_panel().cursor, 5);
 
         fs::remove_dir_all(&root).expect("must remove temp root");
+    }
+
+    #[test]
+    fn renmov_f6_toggles_destination_without_losing_the_edited_stem() {
+        use CrosstermKeyCode::{Char, End, F, Tab};
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("report.txt");
+        fs::write(&file, "contents").unwrap();
+        let mut state = AppState::new(root.path().to_owned()).unwrap();
+        let panel = state.active_panel_mut();
+        panel.refresh().unwrap();
+        panel.cursor = panel.entries.iter().position(|e| e.path == file).unwrap();
+        state.panels[ActivePanel::Right.index()].cwd = root.path().join("other");
+        let keymap = Keymap::bundled_mc_default().unwrap();
+        let mut runtime = test_runtime_bridge();
+        let skin = SkinRuntimeConfig {
+            skin_dirs: Vec::new(),
+            settings_paths: settings_io::SettingsPaths {
+                mc_ini_path: None,
+                rc_ini_path: None,
+            },
+        };
+        for key in [F(6), Tab, Char('x'), End, Char('z'), F(6)] {
+            handle_key(
+                &mut state,
+                &keymap,
+                KeyEvent::new(key, KeyModifiers::NONE),
+                TEST_VIEWPORT_WIDTH,
+                &mut runtime,
+                &skin,
+                compat_enabled(),
+            )
+            .unwrap();
+        }
+        let preview = state.renmov_preview().unwrap();
+        assert_eq!(preview.action, Some("Move & rename"));
+        assert!(preview.detail.ends_with("x.txtz"), "{}", preview.detail);
     }
 
     #[test]

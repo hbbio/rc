@@ -88,6 +88,7 @@ pub use dialog::{
     FindDialogField, FindDialogState, PairInputDialogState, PairInputField, QuickCdDialogState,
     QuickCdSearchStatus,
 };
+pub use dialog_flow::renmov::RenMovPreview;
 pub use directory_sizes::execute_directory_sizes;
 pub use filename_encoding::FilenameEncoding;
 pub use find_engine::{
@@ -765,7 +766,7 @@ const fn side_menu_entries(panel: ActivePanel) -> [MenuEntry; 16] {
 const LEFT_SIDE_MENU_ENTRIES: [MenuEntry; 16] = side_menu_entries(ActivePanel::Left);
 const RIGHT_SIDE_MENU_ENTRIES: [MenuEntry; 16] = side_menu_entries(ActivePanel::Right);
 
-const FILE_MENU_ENTRIES: [MenuEntry; 22] = [
+const FILE_MENU_ENTRIES: [MenuEntry; 23] = [
     MenuEntry::action_with_shortcut("View", "F3", AppCommand::ViewEntry),
     MenuEntry::action("View file...", AppCommand::ViewFile),
     MenuEntry::action_with_shortcut("Filtered view", "M-!", AppCommand::FilteredView),
@@ -791,6 +792,7 @@ const FILE_MENU_ENTRIES: [MenuEntry; 22] = [
     MenuEntry::action_with_literal_shortcut("Chown", "C-x o", AppCommand::Chown),
     MenuEntry::action("Advanced chown", AppCommand::AdvancedChown),
     MenuEntry::action_with_shortcut("Rename/Move", "F6", AppCommand::Move),
+    MenuEntry::action("Rename in place", AppCommand::OpenConfirmDialog),
     MenuEntry::action_with_shortcut("Mkdir", "F7", AppCommand::OpenInputDialog),
     MenuEntry::action_with_shortcut("Delete", "F8", AppCommand::Delete),
     MenuEntry::action_with_shortcut("Quick cd", "M-c", AppCommand::OpenQuickCd),
@@ -2232,22 +2234,15 @@ enum PendingDialogAction {
         base_dir: PathBuf,
         origin: OperationOrigin,
     },
-    RenameEntry {
-        source: PathBuf,
-    },
     TransferDestination {
         kind: TransferKind,
         sources: Vec<PathBuf>,
         source_base_dir: PathBuf,
-        new_name_default: Option<String>,
-        new_name_uses_shell_pattern: bool,
         origin: OperationOrigin,
     },
-    TransferRenameOverwrite {
-        kind: TransferKind,
-        sources: Vec<PathBuf>,
-        destination_dir: PathBuf,
-        destination_names: Vec<std::ffi::OsString>,
+    RenMov(Box<dialog_flow::renmov::RenMov>),
+    RenMovOverwrite {
+        plan: dialog_flow::renmov::MovePlan,
         origin: OperationOrigin,
     },
     TransferOverwrite {

@@ -617,11 +617,11 @@ fn rename_dialog_uses_basename_for_panelized_entry() {
     let Route::Dialog(dialog) = app.top_route() else {
         panic!("rename action should open a dialog route");
     };
-    let DialogKind::Input(input) = &dialog.kind else {
+    let DialogKind::PairInput(input) = &dialog.kind else {
         panic!("rename action should open an input dialog");
     };
     assert_eq!(
-        input.value, "a.txt",
+        input.second_value, "a.txt",
         "rename input should default to basename, not panelized display label"
     );
 

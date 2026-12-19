@@ -93,7 +93,7 @@ impl AppState {
                 self.set_status(format!("Sort: {label}"));
             }
             AppCommand::Copy => self.start_copy_dialog(),
-            AppCommand::Move => self.start_move_dialog(),
+            AppCommand::Move => self.start_renmov(false),
             AppCommand::Delete => {
                 if self.settings.confirmation.confirm_delete {
                     self.start_delete_confirmation();

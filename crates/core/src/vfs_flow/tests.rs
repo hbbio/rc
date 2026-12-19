@@ -71,6 +71,12 @@ fn transfer_dialogs_reject_remote_defaults_before_resolving_local_paths() {
                 app.apply(AppCommand::DialogAccept).unwrap();
             }
             assert!(app.status_line.contains("read-only"), "{}", app.status_line);
+            if command == AppCommand::Move {
+                let preview = app.renmov_preview().expect("correctable destination");
+                assert!(preview.action.is_none());
+                assert!(preview.detail.contains("read-only"));
+                app.apply(AppCommand::DialogCancel).unwrap();
+            }
             assert!(matches!(app.top_route(), Route::FileManager));
             assert!(app.take_pending_worker_commands().is_empty());
             assert_eq!(fs::read(&source).unwrap(), b"data");
