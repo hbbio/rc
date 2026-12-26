@@ -7,11 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-26
+
 ### Added
 
 - On Unix, open an independent terminal from either side menu or use
   `Ctrl+X b` for the other panel. Press `Ctrl+]` to return to files and
-  `Tab` to focus the running program again. Hidden sessions keep running.
+  `Tab` to focus the running program again. Each pane keeps its session
+  running when hidden. `Ctrl+O` still opens the separate full-screen shell.
 - **File → Edit in other pane** opens the selected local file in a terminal
   editor beside the file listing. F4 keeps its existing behavior.
 - **Command → Run in pane** (`Ctrl+X w`) starts an interactive program
@@ -335,7 +338,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Added bounded, cancelable, request-correlated background work throughout expensive
   filesystem workflows.
 
-[Unreleased]: https://github.com/hbbio/rc/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/hbbio/rc/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/hbbio/rc/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/hbbio/rc/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/hbbio/rc/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/hbbio/rc/compare/v0.3.0...v0.3.1
