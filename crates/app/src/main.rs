@@ -38,6 +38,8 @@ mod filesystem_watch;
 mod runtime;
 #[cfg(unix)]
 mod subshell;
+#[cfg(unix)]
+mod terminal;
 mod viewer_watch;
 
 use runtime::RuntimeBridge;

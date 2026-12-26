@@ -1,9 +1,13 @@
+mod input;
+
+use std::io;
 use std::num::NonZeroU16;
 
+use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind};
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::{Block, Clear};
 
 const MAX_DIMENSION: u16 = 512;
 const SCROLLBACK_ROWS: usize = 1_000;
@@ -77,10 +81,10 @@ pub(super) struct TerminalView {
     parser: vt100::Parser<Replies>,
 }
 
-pub(super) fn dimensions(width: u16, height: u16) -> (u16, u16) {
+pub(super) fn dimensions(area: Rect) -> (u16, u16) {
     (
-        height.saturating_sub(1).clamp(1, MAX_DIMENSION),
-        width.clamp(1, MAX_DIMENSION),
+        area.height.clamp(1, MAX_DIMENSION),
+        area.width.clamp(1, MAX_DIMENSION),
     )
 }
 
@@ -146,12 +150,55 @@ impl TerminalView {
         self.parser.screen_mut().set_scrollback(0);
     }
 
-    pub fn render(&self, frame: &mut Frame, footer: &str) {
-        let area = frame.area();
-        if area.is_empty() {
+    /// Translate events into the child's coordinate space and terminal modes.
+    /// Scrollback is local to this view and does not write to the PTY.
+    pub fn input(&mut self, event: Event, body: Rect) -> io::Result<Option<Vec<u8>>> {
+        Ok(match event {
+            Event::Key(key) if key.kind != KeyEventKind::Release => {
+                if key.modifiers == KeyModifiers::SHIFT && !self.screen().alternate_screen() {
+                    let page = self.screen().size().0.get() as isize;
+                    match key.code {
+                        KeyCode::PageUp => {
+                            self.scroll(page);
+                            return Ok(None);
+                        }
+                        KeyCode::PageDown => {
+                            self.scroll(-page);
+                            return Ok(None);
+                        }
+                        _ => {}
+                    }
+                }
+                input::key_bytes(key, self.screen())
+            }
+            Event::Paste(text) => Some(
+                input::paste_bytes(&text, self.screen().bracketed_paste())
+                    .map_err(io::Error::other)?,
+            ),
+            Event::Mouse(mut mouse) if body.contains(Position::new(mouse.column, mouse.row)) => {
+                mouse.column -= body.x;
+                mouse.row -= body.y;
+                if self.screen().mouse_protocol_mode() == vt100::MouseProtocolMode::None {
+                    match mouse.kind {
+                        MouseEventKind::ScrollUp => self.scroll(3),
+                        MouseEventKind::ScrollDown => self.scroll(-3),
+                        _ => {}
+                    }
+                    None
+                } else {
+                    input::mouse_bytes(mouse, self.screen())
+                }
+            }
+            _ => None,
+        })
+    }
+
+    pub fn render(&self, frame: &mut Frame, body: Rect, focused: bool) {
+        let body = body.intersection(frame.area());
+        if body.is_empty() {
             return;
         }
-        let body = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
+        frame.render_widget(Clear, body);
         frame.render_widget(
             Block::default().style(Style::default().fg(Color::Gray).bg(Color::Black)),
             body,
@@ -163,7 +210,7 @@ impl TerminalView {
                 let Some(cell) = screen.cell(row, col) else {
                     continue;
                 };
-                if cell.is_wide_continuation() {
+                if cell.is_wide_continuation() || (cell.is_wide() && col + 1 >= body.width) {
                     continue;
                 }
                 let mut style = Style::default()
@@ -185,22 +232,17 @@ impl TerminalView {
                 } else {
                     " "
                 };
-                frame.buffer_mut()[(area.x + col, area.y + row)]
+                frame.buffer_mut()[(body.x + col, body.y + row)]
                     .set_symbol(symbol)
                     .set_style(style);
             }
         }
-        if !screen.hide_cursor() && screen.scrollback() == 0 {
+        if focused && !screen.hide_cursor() && screen.scrollback() == 0 {
             let (row, col) = screen.cursor_position();
             if row < body.height && col < body.width {
-                frame.set_cursor_position((area.x + col, area.y + row));
+                frame.set_cursor_position((body.x + col, body.y + row));
             }
         }
-        let footer_area = Rect::new(area.x, area.bottom() - 1, area.width, 1);
-        frame.render_widget(
-            Paragraph::new(footer).style(Style::default().fg(Color::White).bg(Color::DarkGray)),
-            footer_area,
-        );
     }
 }
 
@@ -240,12 +282,59 @@ mod tests {
         view.process(b"primary\x1b[?1049h\x1b[2J\x1b[H\x1b[31mfull screen");
         let mut terminal = Terminal::new(TestBackend::new(16, 5)).unwrap();
         terminal
-            .draw(|frame| view.render(frame, "Ctrl+O panels"))
+            .draw(|frame| view.render(frame, Rect::new(0, 0, 16, 4), true))
             .unwrap();
         assert_eq!(terminal.backend().buffer()[(0, 0)].symbol(), "f");
         assert_eq!(terminal.backend().buffer()[(0, 0)].fg, Color::Indexed(1));
         view.process(b"\x1b[?1049l");
         assert!(view.screen().contents().contains("primary"));
         assert!(!view.screen().contents().contains("full screen"));
+    }
+
+    #[test]
+    fn terminal_contents_and_mouse_reports_are_relative_to_the_inner_area() {
+        use crossterm::event::{MouseButton, MouseEvent};
+        use ratatui::widgets::Paragraph;
+        let body = Rect::new(7, 2, 4, 2);
+        assert_eq!(dimensions(body), (2, 4));
+        assert_eq!(dimensions(Rect::default()), (1, 1));
+        let mut view = TerminalView::new(2, 6);
+        view.process(b"abc\x1b[?1000h\x1b[?1006h");
+        let mut terminal = Terminal::new(TestBackend::new(14, 6)).unwrap();
+        terminal
+            .draw(|frame| {
+                frame.render_widget(Paragraph::new("keep outside"), Rect::new(0, 2, 14, 1));
+                view.render(frame, body, true);
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(0, 2)].symbol(), "k");
+        assert_eq!(buffer[(7, 2)].symbol(), "a");
+        assert_eq!(buffer[(11, 2)].symbol(), "e");
+        let click = |column, row| {
+            Event::Mouse(MouseEvent {
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+                kind: MouseEventKind::Down(MouseButton::Left),
+            })
+        };
+        assert_eq!(
+            view.input(click(8, 3), body).unwrap().unwrap(),
+            b"\x1b[<0;2;2M"
+        );
+        assert_eq!(view.input(click(6, 3), body).unwrap(), None);
+        assert_eq!(view.input(click(11, 3), body).unwrap(), None);
+        assert_eq!(
+            terminal.get_cursor_position().unwrap(),
+            Position::new(10, 2)
+        );
+        terminal
+            .draw(|frame| {
+                frame.set_cursor_position((1, 1));
+                view.render(frame, body, false);
+            })
+            .unwrap();
+        assert_eq!(terminal.get_cursor_position().unwrap(), Position::new(1, 1));
     }
 }

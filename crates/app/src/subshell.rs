@@ -3,16 +3,16 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind};
+use crossterm::event::Event;
 use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Style};
+use ratatui::widgets::Paragraph;
 use rc_core::{ActivePanel, AppState, ForegroundShellRequest, sanitize_display_field};
 use rc_shell::subshell::{PersistentShell, ShellPrompt, SubshellEvent, SubshellOptions};
 use rc_shell::{ResolvedShell, resolve_shell};
 
-mod input;
-mod terminal;
-
-use terminal::{TerminalView, dimensions};
+use crate::terminal::{TerminalView, dimensions};
 
 #[cfg(test)]
 mod tests;
@@ -91,7 +91,7 @@ impl ShellController {
         width: u16,
         height: u16,
     ) -> Vec<ForegroundShellRequest> {
-        let size = dimensions(width, height);
+        let size = dimensions(Rect::new(0, 0, width, height.saturating_sub(1)));
         if state.take_panel_toggle_request() {
             if self.visible {
                 self.visible = false;
@@ -237,9 +237,24 @@ impl ShellController {
                 "Ready"
             }
         });
+        let area = frame.area();
+        if area.is_empty() {
+            return;
+        }
         session.view.render(
             frame,
-            &format!(" Ctrl+O panels · Shift+PgUp/PgDn scroll · {status}"),
+            Rect {
+                height: area.height - 1,
+                ..area
+            },
+            true,
+        );
+        frame.render_widget(
+            Paragraph::new(format!(
+                " Ctrl+O panels · Shift+PgUp/PgDn scroll · {status}"
+            ))
+            .style(Style::default().fg(Color::White).bg(Color::DarkGray)),
+            Rect::new(area.x, area.bottom() - 1, area.width, 1),
         );
     }
 
@@ -247,43 +262,12 @@ impl ShellController {
         let Some(session) = &mut self.session else {
             return;
         };
-        let result = match event {
-            Event::Key(key) if key.kind != KeyEventKind::Release => {
-                if key.code == KeyCode::PageUp && key.modifiers == KeyModifiers::SHIFT {
-                    session
-                        .view
-                        .scroll(isize::try_from(session.size.0).unwrap_or(1));
-                    return;
-                }
-                if key.code == KeyCode::PageDown && key.modifiers == KeyModifiers::SHIFT {
-                    session
-                        .view
-                        .scroll(-isize::try_from(session.size.0).unwrap_or(1));
-                    return;
-                }
-                input::key_bytes(key, session.view.screen())
-                    .map(|bytes| session.send_input(&bytes, state))
-            }
-            Event::Paste(text) => Some(
-                input::paste_bytes(&text, session.view.screen().bracketed_paste())
-                    .map_err(io::Error::other)
-                    .and_then(|bytes| session.send_input(&bytes, state)),
-            ),
-            Event::Mouse(mouse) => {
-                if session.view.screen().mouse_protocol_mode() == vt100::MouseProtocolMode::None {
-                    match mouse.kind {
-                        MouseEventKind::ScrollUp => session.view.scroll(3),
-                        MouseEventKind::ScrollDown => session.view.scroll(-3),
-                        _ => {}
-                    }
-                    return;
-                }
-                input::mouse_bytes(mouse, session.view.screen())
-                    .map(|bytes| session.send_input(&bytes, state))
-            }
-            _ => None,
-        };
-        if let Some(Err(error)) = result {
+        let body = Rect::new(0, 0, session.size.1, session.size.0);
+        let result = session
+            .view
+            .input(event, body)
+            .and_then(|bytes| bytes.map_or(Ok(()), |bytes| session.send_input(&bytes, state)));
+        if let Err(error) = result {
             session.notice = Some(sanitize_display_field(&error.to_string()));
         }
     }
