@@ -243,6 +243,7 @@ pub enum AppCommand {
     CompareFiles,
     CompareDirectories,
     EditEntry,
+    EditInOtherPane,
     CdUp,
     OpenQuickCd,
     Reread,
@@ -552,6 +553,7 @@ impl AppCommand {
             | Self::OpenEntry
             | Self::ViewEntry
             | Self::EditEntry
+            | Self::EditInOtherPane
             | Self::CdUp
             | Self::Reread
             | Self::FindResultsOpenEntry
@@ -785,11 +787,13 @@ const fn side_menu_entries(panel: ActivePanel) -> [MenuEntry; SIDE_MENU_LEN] {
 const LEFT_SIDE_MENU_ENTRIES: [MenuEntry; SIDE_MENU_LEN] = side_menu_entries(ActivePanel::Left);
 const RIGHT_SIDE_MENU_ENTRIES: [MenuEntry; SIDE_MENU_LEN] = side_menu_entries(ActivePanel::Right);
 
-const FILE_MENU_ENTRIES: [MenuEntry; 23] = [
+const FILE_MENU_ENTRIES: [MenuEntry; 23 + cfg!(unix) as usize] = [
     MenuEntry::action_with_shortcut("View", "F3", AppCommand::ViewEntry),
     MenuEntry::action("View file...", AppCommand::ViewFile),
     MenuEntry::action_with_shortcut("Filtered view", "M-!", AppCommand::FilteredView),
     MenuEntry::action_with_shortcut("Edit", "F4", AppCommand::EditEntry),
+    #[cfg(unix)]
+    MenuEntry::action("Edit in other pane", AppCommand::EditInOtherPane),
     MenuEntry::action_with_shortcut("Copy", "F5", AppCommand::Copy),
     MenuEntry::action_with_literal_shortcut("Chmod", "C-x c", AppCommand::Chmod),
     MenuEntry::action_with_literal_shortcut(
@@ -2419,6 +2423,12 @@ enum ExecuteSelectionResult {
     QueuedDesktopOpen,
     NoEntrySelected,
     SelectedEntryIsDirectory,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EditorTarget {
+    Foreground,
+    OtherPane,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

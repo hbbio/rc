@@ -37,6 +37,8 @@ Choose **Left → Terminal** or **Right → Terminal** to start a shell in that 
 - **File listing** hides a session. **Terminal** resumes it. Exit the program to restore the listing or choose **Close terminal** to stop it after confirmation.
 - **Ctrl+O** from the file manager still opens the separate persistent shell. Browsing files never changes a pane shell’s working directory.
 
+Choose **File → Edit in other pane** to open the selected local file in your configured terminal editor, such as Vim, Helix, or Neovim. **F4** keeps its usual behavior, including file associations and graphical editors. Exit the editor to restore the listing. An existing session must be closed before starting a new program on that side.
+
 To give Ctrl+] to your program, set a different return key in your keymap override.
 
 ```ini

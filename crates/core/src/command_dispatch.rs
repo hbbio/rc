@@ -10,6 +10,7 @@ impl AppState {
                 AppCommand::Move
                     | AppCommand::Delete
                     | AppCommand::EditEntry
+                    | AppCommand::EditInOtherPane
                     | AppCommand::OpenConfirmDialog
                     | AppCommand::OpenInputDialog
             )

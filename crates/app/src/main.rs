@@ -1052,14 +1052,20 @@ fn dispatch_pending_external_edit_requests(
     state: &mut AppState,
 ) {
     for request in state.take_pending_external_edit_requests() {
-        if let Err(error) = run_external_editor_request(terminal, &request) {
+        let result = run_external_editor_request(terminal, &request);
+        finish_editor(state, &request, result.is_ok());
+        if let Err(error) = result {
             state.set_status(format!("Editor launch failed: {error}"));
-        } else {
-            state.record_edited_file(&request);
         }
-        state.reload_file_highlights();
-        state.reload_extension_rules();
     }
+}
+
+fn finish_editor(state: &mut AppState, request: &ExternalEditRequest, success: bool) {
+    if success {
+        state.record_edited_file(request);
+    }
+    state.reload_file_highlights();
+    state.reload_extension_rules();
 }
 
 fn dispatch_pending_external_execute_requests(

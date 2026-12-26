@@ -152,15 +152,34 @@ fn returns_to_files(state: &AppState, keymap: &Keymap, chord: KeyChord) -> bool 
 impl TerminalSession {
     fn spawn(state: &AppState, launch: TerminalLaunch, body: Rect) -> Result<(Self, String)> {
         let (rows, cols) = dimensions(body);
-        let (process, title) = match &launch {
+        let (program, args, cwd, title) = match &launch {
             TerminalLaunch::Shell { cwd } => {
                 let shell = rc_shell::resolve_shell(&state.settings().shell, cwd)?.shell;
                 // A shell attached to a TTY is interactive. Unlike Ctrl+O this
                 // session has no private prompt protocol and never receives cd.
-                let process = PtyProcess::spawn(shell.program.as_os_str(), &[], cwd, rows, cols)?;
-                (process, format!("Terminal · {}", shell.identity))
+                (
+                    shell.program.into_os_string(),
+                    Vec::new(),
+                    cwd,
+                    format!("Terminal · {}", shell.identity),
+                )
+            }
+            TerminalLaunch::Editor(request) => {
+                let command = crate::resolve_external_editor_process_command(request)?;
+                let filename = request
+                    .path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                (
+                    command.program.into(),
+                    command.args,
+                    &request.cwd,
+                    format!("Editor · {filename}"),
+                )
             }
         };
+        let process = PtyProcess::spawn(&program, &args, cwd, rows, cols)?;
         Ok((
             Self {
                 process,
@@ -234,7 +253,13 @@ impl TerminalSession {
     fn finish(&mut self, state: &mut AppState, id: TerminalId, status: io::Result<Option<i32>>) {
         self.process.shutdown();
         state.terminal_exited(id);
-        let TerminalLaunch::Shell { cwd } = &self.launch;
+        let cwd = match &self.launch {
+            TerminalLaunch::Shell { cwd } => cwd,
+            TerminalLaunch::Editor(request) => {
+                crate::finish_editor(state, request, matches!(status, Ok(Some(0))));
+                &request.cwd
+            }
+        };
         state.refresh_panels_in_directory(cwd);
         state.set_status(match status {
             Ok(Some(code)) => format!("Terminal exited ({code})"),

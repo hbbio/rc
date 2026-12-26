@@ -7,6 +7,7 @@ pub struct TerminalId(u64);
 #[derive(Debug)]
 pub enum TerminalLaunch {
     Shell { cwd: PathBuf },
+    Editor(ExternalEditRequest),
 }
 
 #[derive(Debug)]
@@ -90,11 +91,27 @@ impl AppState {
             self.set_status("Open a terminal in a local directory");
         } else {
             let cwd = self.panels[panel.index()].local_directory().to_owned();
-            self.terminals.pending = Some(TerminalRequest::Open {
-                panel,
-                launch: TerminalLaunch::Shell { cwd },
-            });
+            self.launch_in_pane(panel, TerminalLaunch::Shell { cwd });
         }
+    }
+
+    pub(crate) fn terminal_slot_available(&mut self, panel: ActivePanel) -> bool {
+        if !cfg!(unix) {
+            self.set_status("Terminal panes require Unix");
+            return false;
+        }
+        if let Some(title) = self.terminal_title(panel) {
+            self.set_status(format!(
+                "{} pane already has {title}. Resume it or choose Close terminal first",
+                panel.label()
+            ));
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn launch_in_pane(&mut self, panel: ActivePanel, launch: TerminalLaunch) {
+        self.terminals.pending = Some(TerminalRequest::Open { panel, launch });
     }
 
     pub fn take_terminal_request(&mut self) -> Option<TerminalRequest> {

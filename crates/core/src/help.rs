@@ -152,6 +152,7 @@ Terminal panes (Unix):\n\
   Left or Right -> Terminal starts a shell in that panel's local directory.\n\
   {{fm_panel_terminal}} opens the other terminal. Each shell keeps its own directory.\n\
   {{terminal_files}} returns to files. Use {{fm_switch_panel}} or click to focus the terminal.\n\
+  File -> Edit in other pane runs your terminal editor beside the listing.\n\
   File listing hides a session. Terminal resumes it, even after a panel swap.\n\
   Exit the program to restore the listing, or use Close terminal to stop it.\n\
   Ctrl-O from the file manager still opens the separate full-screen shell.\n\

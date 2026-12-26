@@ -171,3 +171,82 @@ fn missing_shell_does_not_replace_the_view_or_capture_input() {
     assert_eq!(state.key_context(), KeyContext::FileManager);
     assert!(state.status_line.contains("Cannot open terminal"));
 }
+
+#[test]
+fn pane_editor_receives_literal_path_and_owns_special_keys_until_successful_exit() {
+    let (_dir, mut state, map, mut panes) = setup();
+    let path = state.active_panel().cwd.join("a '$HOME; notes.txt");
+    std::fs::write(&path, "before").unwrap();
+    let panel = state.active_panel_mut();
+    panel.refresh().unwrap();
+    panel.cursor = panel.entries.iter().position(|e| e.path == path).unwrap();
+    state.settings_mut().configuration.editor_command = Some(
+        r#"/bin/sh -c 'test -t 0 && stty raw -echo && printf "\033[?1049hEDITOR" && dd bs=1 count=7 of="$1" 2>/dev/null' editor {path}"#.into(),
+    );
+    state.apply(AppCommand::EditInOtherPane).unwrap();
+    assert!(state.take_pending_external_edit_requests().is_empty());
+    pump(&mut panes, &mut state, VIEWPORT, |p| {
+        p.sessions.values().any(|s| {
+            s.view.screen().alternate_screen() && s.view.screen().contents().contains("EDITOR")
+        })
+    });
+    let id = state.focused_terminal().unwrap();
+    assert_eq!(state.active_panel, ActivePanel::Left);
+    assert_eq!(state.visible_terminal(), Some((ActivePanel::Right, id)));
+    let mut send = |event| assert!(panes.input(event, &mut state, &map, VIEWPORT).is_none());
+    send(key(Key::Tab, KeyModifiers::NONE));
+    send(key(Key::Esc, KeyModifiers::NONE));
+    send(key(Key::F(4), KeyModifiers::NONE));
+    send(key(Key::Char('o'), KeyModifiers::CONTROL));
+    send(key(Key::Char('c'), KeyModifiers::CONTROL));
+    pump(&mut panes, &mut state, VIEWPORT, |p| p.sessions.is_empty());
+    assert_eq!(std::fs::read(&path).unwrap(), b"\t\x1b\x1bOS\x0f\x03");
+    assert!(!state.take_panel_toggle_request());
+    assert_eq!(
+        state.panel_view_mode(ActivePanel::Right),
+        PanelViewMode::Listing
+    );
+    state.apply(AppCommand::OpenFileHistory).unwrap();
+    assert_eq!(state.key_context(), KeyContext::Listbox);
+    state.apply(AppCommand::DialogAccept).unwrap();
+    let requests = state.take_pending_external_edit_requests();
+    assert_eq!(requests[0].path, path);
+}
+
+#[test]
+fn failed_or_blocked_pane_edits_never_replace_sessions_or_enter_history() {
+    let (_dir, mut state, _, mut panes) = setup();
+    let path = state.active_panel().cwd.join("test.txt");
+    std::fs::write(&path, "original").unwrap();
+    let panel = state.active_panel_mut();
+    panel.refresh().unwrap();
+    panel.cursor = panel.entries.iter().position(|e| e.path == path).unwrap();
+    state.settings_mut().configuration.editor_command = Some("/bin/sh -c 'exit 1'".into());
+    state.apply(AppCommand::EditInOtherPane).unwrap();
+    pump(&mut panes, &mut state, VIEWPORT, |p| p.sessions.is_empty());
+    assert!(state.status_line.contains("(1)"), "{}", state.status_line);
+    state.apply(AppCommand::OpenFileHistory).unwrap();
+    assert_eq!(state.key_context(), KeyContext::FileManager);
+    state.apply(AppCommand::OpenOtherTerminal).unwrap();
+    panes.update(&mut state, VIEWPORT);
+    let id = state.focused_terminal().unwrap();
+    state.focus_listing();
+    state
+        .apply(AppCommand::SetOtherPanelView(PanelViewMode::Listing))
+        .unwrap();
+    state.apply(AppCommand::EditInOtherPane).unwrap();
+    assert!(state.status_line.contains("already has"));
+    assert!(state.take_terminal_request().is_none());
+    assert_eq!(state.terminal_id(ActivePanel::Right), Some(id));
+    assert!(state.take_pending_external_edit_requests().is_empty());
+    state
+        .apply(AppCommand::Panel(
+            ActivePanel::Right,
+            PanelCommand::CloseTerminal,
+        ))
+        .unwrap();
+    state.apply(AppCommand::DialogAccept).unwrap();
+    panes.update(&mut state, VIEWPORT);
+    assert!(panes.sessions.is_empty());
+    assert!(!state.has_terminals());
+}

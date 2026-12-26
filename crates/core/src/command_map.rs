@@ -157,6 +157,7 @@ impl AppCommand {
             (KeyContext::FileManager | KeyContext::CommandLine, KeyCommand::OpenCommandHistory) => {
                 Some(Self::OpenCommandHistory)
             }
+            (KeyContext::FileManager, KeyCommand::EditInOtherPane) => Some(Self::EditInOtherPane),
             (KeyContext::FileManager, KeyCommand::EditEntry) => Some(Self::EditEntry),
             (KeyContext::FileManager, KeyCommand::CdUp) => Some(Self::CdUp),
             (KeyContext::FileManager, KeyCommand::QuickCd) => Some(Self::OpenQuickCd),

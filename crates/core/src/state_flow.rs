@@ -535,16 +535,30 @@ impl AppState {
         exited
     }
 
-    pub(crate) fn open_selected_file_in_editor(&mut self) -> EditSelectionResult {
+    pub(crate) fn open_selected_file_in_editor(&mut self, target: EditorTarget) {
+        if target == EditorTarget::OtherPane
+            && !self.terminal_slot_available(self.active_panel.other())
+        {
+            return;
+        }
         let configured_editor = self.settings.configuration.editor_command.clone();
-        self.open_selected_file_in_editor_with_resolver(|| {
+        let result = self.open_selected_file_in_editor_with_resolver(target, || {
             resolve_external_editor_command(configured_editor.as_deref())
-        })
+        });
+        self.set_status(match result {
+            EditSelectionResult::OpenedExternal => "Opening external editor...",
+            EditSelectionResult::NoEditorResolved => {
+                "No external editor found; set editor_command, EDITOR, or VISUAL"
+            }
+            EditSelectionResult::NoEntrySelected => "No entry selected",
+            EditSelectionResult::SelectedEntryIsDirectory => "Directory cannot be edited",
+        });
     }
 
     pub(crate) fn open_selected_file_in_editor_with_resolver(
         &mut self,
-        mut resolve_external_editor: impl FnMut() -> Option<String>,
+        target: EditorTarget,
+        resolve_external_editor: impl FnOnce() -> Option<String>,
     ) -> EditSelectionResult {
         let Some((path, is_dir)) = self
             .selected_non_parent_entry()
@@ -558,12 +572,17 @@ impl AppState {
         }
 
         if let Some(editor_command) = resolve_external_editor() {
-            self.pending_external_edit_requests
-                .push(ExternalEditRequest {
-                    editor_command,
-                    path,
-                    cwd: self.active_panel().cwd.clone(),
-                });
+            let request = ExternalEditRequest {
+                editor_command,
+                path,
+                cwd: self.active_panel().cwd.clone(),
+            };
+            match target {
+                EditorTarget::Foreground => self.pending_external_edit_requests.push(request),
+                EditorTarget::OtherPane => {
+                    self.launch_in_pane(self.active_panel.other(), TerminalLaunch::Editor(request))
+                }
+            }
             return EditSelectionResult::OpenedExternal;
         }
 
