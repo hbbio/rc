@@ -525,7 +525,13 @@ fn render_button_bar(frame: &mut Frame, area: Rect, skin: &UiSkin, state: &AppSt
         let key = state
             .keybinding_primary_label(KeyContext::Terminal, AppCommand::SwitchPanel)
             .unwrap_or("Ctrl-]");
-        let hint = format!(" {key}  Return to files     Shift-PgUp/PgDn  Scroll terminal");
+        let hint = Line::from(vec![
+            Span::raw(" "),
+            Span::styled(key, hotkey_style),
+            Span::raw("  Return to files     "),
+            Span::styled("Shift-PgUp/PgDn", hotkey_style),
+            Span::raw("  Scroll terminal"),
+        ]);
         frame.render_widget(Paragraph::new(hint).style(button_style), area);
         return;
     }
@@ -885,8 +891,14 @@ enum TitlePosition {
 
 // Block titles size their rectangle with Line::width(), which misses the cell
 // Ratatui paints for halfwidth sound marks. Write directly over the styled border.
-fn render_border_title(frame: &mut Frame, area: Rect, position: TitlePosition, text: &str) {
-    if area.height == 0 || area.width <= 2 || text.is_empty() {
+fn render_border_title<'a>(
+    frame: &mut Frame,
+    area: Rect,
+    position: TitlePosition,
+    title: impl Into<Span<'a>>,
+) {
+    let title = title.into();
+    if area.height == 0 || area.width <= 2 || title.content.is_empty() {
         return;
     }
     let width = area.width - 2;
@@ -894,16 +906,15 @@ fn render_border_title(frame: &mut Frame, area: Rect, position: TitlePosition, t
     let (x, y) = match position {
         TitlePosition::TopLeft => (left, area.y),
         TitlePosition::TopRight => {
-            let cells = terminal_width(text).min(usize::from(width)) as u16;
+            let cells = terminal_width(&title.content).min(usize::from(width)) as u16;
             (area.right() - 1 - cells, area.y)
         }
         TitlePosition::BottomLeft if area.height > 1 => (left, area.bottom() - 1),
         TitlePosition::BottomLeft => return,
     };
-    let available = usize::from(area.right() - 1 - x);
     frame
         .buffer_mut()
-        .set_stringn(x, y, text, available, Style::default());
+        .set_span(x, y, &title, area.right() - 1 - x);
 }
 
 fn render_panel_topline_titles(frame: &mut Frame, area: Rect, titles: PanelToplineTitles) {
@@ -948,6 +959,14 @@ fn sanitize_single_line(text: &str) -> String {
         .collect()
 }
 
+fn panel_block(skin: &UiSkin) -> Block<'static> {
+    let base = skin.style("core", "_default_");
+    Block::bordered()
+        .border_set(skin.panel_border_set())
+        .border_style(base)
+        .style(base)
+}
+
 fn render_panel(
     frame: &mut Frame,
     area: Rect,
@@ -968,18 +987,21 @@ fn render_panel(
                 .keybinding_primary_label(context, AppCommand::SwitchPanel)
                 .unwrap_or(fallback);
             let title = app.terminal_title(panel_id).unwrap_or("Terminal");
-            let border = if focused {
-                skin.style("core", "selected")
-            } else {
-                skin.style("core", "_default_")
-            };
-            let block = Block::bordered()
-                .border_set(skin.panel_border_set())
-                .border_style(border)
-                .title(format!(" {title} "))
-                .title_bottom(format!(" {key} {target} "));
+            let block = panel_block(skin);
             let inner = block.inner(area);
             frame.render_widget(block, area);
+            let width = usize::from(area.width.saturating_sub(2));
+            let mut title = Span::raw(fit_single_line(format!(" {title} "), width));
+            if focused {
+                title = title.style(Modifier::BOLD);
+            }
+            render_border_title(frame, area, TitlePosition::TopLeft, title);
+            render_border_title(
+                frame,
+                area,
+                TitlePosition::BottomLeft,
+                fit_single_line(format!(" {key} {target} "), width),
+            );
             draw_terminal(frame, id, inner, focused);
             return;
         }
@@ -997,11 +1019,7 @@ fn render_panel(
     let panel = &app.panels[panel_id.index()];
     let active = app.active_panel == panel_id && app.focused_terminal().is_none();
     let format = panel_display_format(app, panel_id);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_set(skin.panel_border_set())
-        .border_style(skin.style("core", "_default_"))
-        .style(skin.style("core", "_default_"));
+    let block = panel_block(skin);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     render_panel_topline_titles(frame, area, panel_topline_titles(panel, format));
@@ -1471,11 +1489,7 @@ fn render_info_panel(
     let source_id = panel_id.other();
     let source = &app.panels[source_id.index()];
     let title = format!("Info | {} panel selection", source_id.label());
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_set(skin.panel_border_set())
-        .border_style(skin.style("core", "_default_"))
-        .style(skin.style("core", "_default_"));
+    let block = panel_block(skin);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let title = fit_single_line(title, usize::from(area.width.saturating_sub(2)));
@@ -1549,11 +1563,7 @@ fn render_quick_view_panel(
     if surface_style.fg.is_none() && surface_style.bg.is_none() {
         surface_style = viewer_theme_surface_style().unwrap_or_default();
     }
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_set(skin.panel_border_set())
-        .border_style(skin.style("core", "_default_"))
-        .style(surface_style);
+    let block = panel_block(skin).style(surface_style);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let title = fit_single_line(title, usize::from(area.width.saturating_sub(2)));
@@ -4037,6 +4047,65 @@ mod tests {
             tagged.patch(skin.style("core", "markselect"))
         );
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn terminal_frame_matches_listing_colors_across_skins_and_focus_changes() {
+        let mut app = AppState::new(env::current_dir().unwrap()).unwrap();
+        app.terminal_started(ActivePanel::Right, "Shell").unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(80, 9)).unwrap();
+        let [left, right] = dual_panel_areas(Rect::new(0, 0, 80, 8));
+        let body = Block::bordered().inner(right);
+        for &(name, source) in bundled_skins::BUNDLED_SKINS {
+            let skin = UiSkin::from_ini(name, source).unwrap();
+            app.focus_terminal();
+            for focused in [true, false] {
+                terminal
+                    .draw(|frame| {
+                        for (area, panel) in
+                            [(left, ActivePanel::Left), (right, ActivePanel::Right)]
+                        {
+                            render_panel(frame, area, panel, &skin, &app, &mut |_, _, _, _| {});
+                        }
+                        render_button_bar(frame, Rect::new(0, 8, 80, 1), &skin, &app);
+                    })
+                    .unwrap();
+                let buffer = terminal.backend().buffer();
+                let listing = &buffer[(left.x, left.y)];
+                for pos in right.positions().filter(|&pos| !body.contains(pos)) {
+                    let cell = &buffer[pos];
+                    assert_eq!(
+                        (cell.fg, cell.bg),
+                        (listing.fg, listing.bg),
+                        "{name} at {pos:?}, focused={focused}"
+                    );
+                }
+                let title = &buffer[(right.x + 2, right.y)];
+                assert_eq!(title.symbol(), "S");
+                assert_eq!(
+                    title.modifier.contains(Modifier::BOLD),
+                    focused || listing.modifier.contains(Modifier::BOLD),
+                    "{name}"
+                );
+                if focused {
+                    let button = skin.style("buttonbar", "button");
+                    let key = button.patch(skin.style("buttonbar", "hotkey"));
+                    for (label, style) in [
+                        ("Ctrl-]  Return", key),
+                        ("Shift-PgUp", key),
+                        ("Return", button),
+                    ] {
+                        let cell = first_cell_for_text(buffer, label).unwrap();
+                        assert_eq!(
+                            cell.style(),
+                            Cell::default().set_style(style).style(),
+                            "{name}: {label}"
+                        );
+                    }
+                }
+                app.focus_listing();
+            }
+        }
     }
 
     #[test]
