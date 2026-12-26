@@ -31,6 +31,7 @@ impl AppState {
         }
         self.panels.swap(0, 1);
         self.panel_views.swap(0, 1);
+        self.terminals.swap();
         self.panel_listing_formats.swap(0, 1);
         self.selection_sizes.swap(0, 1);
         self.panelized_result_history.swap(0, 1);
@@ -81,6 +82,7 @@ impl AppState {
             pending_external_action_requests: Vec::new(),
             panels: [left, right],
             active_panel: ActivePanel::Left,
+            terminals: Default::default(),
             panel_views: [PanelViewMode::Listing; 2],
             panel_listing_formats: [PanelListingFormat::Full; 2],
             quick_views: std::array::from_fn(|_| QuickViewState::default()),
@@ -298,7 +300,17 @@ impl AppState {
 
     pub(crate) fn set_panel_view_mode(&mut self, panel: ActivePanel, mode: PanelViewMode) {
         match mode {
+            PanelViewMode::Terminal(id) => self.show_terminal(panel, id),
             PanelViewMode::Listing => {
+                if matches!(self.panel_view_mode(panel), PanelViewMode::Terminal(_)) {
+                    self.focus_listing();
+                    self.panel_views[panel.index()] = PanelViewMode::Listing;
+                    self.set_status(format!(
+                        "{} terminal hidden. Choose Terminal to resume",
+                        panel.label()
+                    ));
+                    return;
+                }
                 self.deactivate_quick_view(panel);
                 self.panel_views[panel.index()] = PanelViewMode::Listing;
                 if self.exit_panelize_mode_for(panel) {
@@ -721,7 +733,9 @@ impl AppState {
     pub fn key_context(&self) -> KeyContext {
         match self.top_route() {
             Route::FileManager => {
-                if self.xmap_pending {
+                if self.focused_terminal().is_some() {
+                    KeyContext::Terminal
+                } else if self.xmap_pending {
                     KeyContext::FileManagerXMap
                 } else {
                     KeyContext::FileManager

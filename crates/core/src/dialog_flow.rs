@@ -297,7 +297,14 @@ impl AppState {
 
     pub(crate) fn start_quit_confirmation(&mut self) {
         self.push_dialog(
-            DialogState::confirm("Quit", "Exit rc?"),
+            DialogState::confirm(
+                "Quit",
+                if self.has_terminals() {
+                    "Exit rc and stop all terminal panes, including hidden ones?"
+                } else {
+                    "Exit rc?"
+                },
+            ),
             PendingDialogAction::ConfirmQuit,
         );
         self.set_status("Confirm quit");
@@ -524,6 +531,12 @@ impl AppState {
             (Some(PendingDialogAction::ConfirmDelete { .. }), DialogResult::ConfirmDeclined)
             | (Some(PendingDialogAction::ConfirmDelete { .. }), DialogResult::Canceled) => {
                 self.set_status("Delete canceled");
+            }
+            (Some(PendingDialogAction::CloseTerminal(id)), DialogResult::ConfirmAccepted) => {
+                self.close_terminal(id)
+            }
+            (Some(PendingDialogAction::CloseTerminal(_)), _) => {
+                self.set_status("Close terminal canceled")
             }
             (Some(PendingDialogAction::ConfirmQuit), DialogResult::ConfirmAccepted) => {
                 self.request_cancel_for_all_jobs();

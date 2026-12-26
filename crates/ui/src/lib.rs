@@ -27,7 +27,7 @@ use rc_core::{
     FindNameMode, FindResultsState, FindResultsStatus, HelpSpan, HelpState, JobRecord, JobStatus,
     MenuState, NavigationMotion, NavigationTarget, PairInputField, PanelCommand,
     PanelListingFormat, PanelState, PanelViewMode, QuickCdSearchStatus, QuickViewState, Route,
-    SelectionSizeState, SettingsScreenState, TreeLoadState, TreeState, ViewerState,
+    SelectionSizeState, SettingsScreenState, TerminalId, TreeLoadState, TreeState, ViewerState,
     sanitize_display_field, terminal_width, top_menus,
 };
 use std::path::Path;
@@ -80,6 +80,15 @@ struct CachedViewerHighlight {
 }
 
 pub fn render(frame: &mut Frame, state: &AppState) {
+    render_with_terminals(frame, state, |_, _, _, _| {});
+}
+
+/// Draw session contents inside their panel borders, beneath modal overlays.
+pub fn render_with_terminals(
+    frame: &mut Frame,
+    state: &AppState,
+    mut draw_terminal: impl FnMut(&mut Frame, TerminalId, Rect, bool),
+) {
     let skin = current_skin();
     let job_counts = state.jobs_status_counts();
     let root = root_areas(frame.area(), state);
@@ -95,38 +104,15 @@ pub fn render(frame: &mut Frame, state: &AppState) {
     if let Some(viewer) = state.active_viewer() {
         render_viewer(frame, root[1], viewer, skin.as_ref(), state);
     } else {
+        let mut draw = |area, panel| {
+            render_panel(frame, area, panel, skin.as_ref(), state, &mut draw_terminal);
+        };
         if uses_single_panel_layout(state) {
-            let panel = state.active_panel;
-            render_panel(
-                frame,
-                root[1],
-                panel,
-                &state.panels[panel.index()],
-                true,
-                skin.as_ref(),
-                state,
-            );
+            draw(root[1], state.active_panel);
         } else {
-            let panel_areas = dual_panel_areas(root[1]);
-
-            render_panel(
-                frame,
-                panel_areas[0],
-                ActivePanel::Left,
-                &state.panels[0],
-                state.active_panel == ActivePanel::Left,
-                skin.as_ref(),
-                state,
-            );
-            render_panel(
-                frame,
-                panel_areas[1],
-                ActivePanel::Right,
-                &state.panels[1],
-                state.active_panel == ActivePanel::Right,
-                skin.as_ref(),
-                state,
-            );
+            let [left, right] = dual_panel_areas(root[1]);
+            draw(left, ActivePanel::Left);
+            draw(right, ActivePanel::Right);
         }
     }
 
@@ -497,6 +483,13 @@ fn uses_single_panel_layout(state: &AppState) -> bool {
             .any(|panel| state.panel_listing_format(panel) == PanelListingFormat::Long)
 }
 
+/// Terminal panes always share the screen with a listing, even in Long mode.
+/// Use this rectangle for PTY sizes and mouse hit testing as well as drawing.
+pub fn terminal_body(viewport: Rect, state: &AppState, panel: ActivePanel) -> Rect {
+    let area = dual_panel_areas(root_areas(viewport, state)[1])[panel.index()];
+    Block::bordered().inner(area)
+}
+
 fn dual_panel_areas(area: Rect) -> [Rect; 2] {
     let areas = Layout::default()
         .direction(Direction::Horizontal)
@@ -528,6 +521,14 @@ fn render_menu_bar(frame: &mut Frame, area: Rect, skin: &UiSkin, active_menu: Op
 fn render_button_bar(frame: &mut Frame, area: Rect, skin: &UiSkin, state: &AppState) {
     let hotkey_style = skin.style("buttonbar", "hotkey");
     let button_style = skin.style("buttonbar", "button");
+    if state.focused_terminal().is_some() {
+        let key = state
+            .keybinding_primary_label(KeyContext::Terminal, AppCommand::SwitchPanel)
+            .unwrap_or("Ctrl-]");
+        let hint = format!(" {key}  Return to files     Shift-PgUp/PgDn  Scroll terminal");
+        frame.render_widget(Paragraph::new(hint).style(button_style), area);
+        return;
+    }
     if matches!(state.top_route(), Route::CommandLine(_)) {
         render_command_line_button_bar(frame, area, hotkey_style, button_style, state);
         return;
@@ -951,12 +952,37 @@ fn render_panel(
     frame: &mut Frame,
     area: Rect,
     panel_id: ActivePanel,
-    panel: &PanelState,
-    active: bool,
     skin: &UiSkin,
     app: &AppState,
+    draw_terminal: &mut impl FnMut(&mut Frame, TerminalId, Rect, bool),
 ) {
     match app.panel_view_mode(panel_id) {
+        PanelViewMode::Terminal(id) => {
+            let focused = app.focused_terminal() == Some(id);
+            let (context, fallback, target) = if focused {
+                (KeyContext::Terminal, "Ctrl-]", "files")
+            } else {
+                (KeyContext::FileManager, "Tab", "focus")
+            };
+            let key = app
+                .keybinding_primary_label(context, AppCommand::SwitchPanel)
+                .unwrap_or(fallback);
+            let title = app.terminal_title(panel_id).unwrap_or("Terminal");
+            let border = if focused {
+                skin.style("core", "selected")
+            } else {
+                skin.style("core", "_default_")
+            };
+            let block = Block::bordered()
+                .border_set(skin.panel_border_set())
+                .border_style(border)
+                .title(format!(" {title} "))
+                .title_bottom(format!(" {key} {target} "));
+            let inner = block.inner(area);
+            frame.render_widget(block, area);
+            draw_terminal(frame, id, inner, focused);
+            return;
+        }
         PanelViewMode::Info => {
             render_info_panel(frame, area, panel_id, skin, app);
             return;
@@ -968,6 +994,8 @@ fn render_panel(
         PanelViewMode::Listing => {}
     }
 
+    let panel = &app.panels[panel_id.index()];
+    let active = app.active_panel == panel_id && app.focused_terminal().is_none();
     let format = panel_display_format(app, panel_id);
     let block = Block::default()
         .borders(Borders::ALL)

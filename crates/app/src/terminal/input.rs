@@ -15,6 +15,8 @@ pub(super) fn key_bytes(key: KeyEvent, screen: &vt100::Screen) -> Option<Vec<u8>
         KeyCode::Char(ch) if ctrl => {
             let byte = match ch {
                 ' ' | '@' => 0,
+                // Unix Crossterm represents bytes 0x1c..0x1f as Ctrl-4..7.
+                '4'..='7' => 0x1c + ch as u8 - b'4',
                 'a'..='z' | 'A'..='Z' | '['..='_' => (ch as u8) & 0x1f,
                 '?' => 127,
                 _ => return None,

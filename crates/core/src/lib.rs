@@ -50,6 +50,7 @@ pub mod settings_io;
 pub mod slo;
 mod state_flow;
 mod temp_names;
+mod terminal_panes;
 mod tree;
 mod user_menu;
 pub mod vfs;
@@ -141,6 +142,7 @@ pub use settings::{
 pub use slo::{FOUNDATION_SLO, SloBudgets};
 #[cfg(test)]
 use std::sync::atomic::Ordering as AtomicOrdering;
+pub use terminal_panes::{TerminalId, TerminalLaunch, TerminalRequest};
 pub use tree::{
     TreeBuildResult, TreeEntry, TreeLoadState, TreeNavigationMode, TreeScanIssue, TreeScanSummary,
     TreeState,
@@ -200,6 +202,7 @@ pub enum AppCommand {
     SwapPanels,
     TogglePanels,
     ShowDirectorySizes,
+    OpenOtherTerminal,
     SetOtherPanelView(PanelViewMode),
     Panel(ActivePanel, PanelCommand),
     Navigate(NavigationTarget, NavigationMotion),
@@ -308,6 +311,8 @@ pub enum AppCommand {
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum PanelCommand {
+    OpenTerminal,
+    CloseTerminal,
     ScrollQuickView(isize),
     OpenFtp,
     OpenShellLink,
@@ -335,6 +340,7 @@ pub enum PanelViewMode {
     Listing,
     QuickView,
     Info,
+    Terminal(TerminalId),
 }
 
 /// Visible rows of a listing; Brief mode shares the row offset across columns.
@@ -493,6 +499,8 @@ impl AppCommand {
             | Self::PanelizePresetRemove
             | Self::EnterXMap
             | Self::SwitchPanel
+            | Self::OpenOtherTerminal
+            | Self::Panel(_, PanelCommand::OpenTerminal | PanelCommand::CloseTerminal)
             | Self::SwapPanels
             | Self::TogglePanels
             | Self::ShowDirectorySizes
@@ -702,7 +710,8 @@ pub struct MenuBarItem {
     pub end_x: u16,
 }
 
-const fn side_menu_entries(panel: ActivePanel) -> [MenuEntry; 16] {
+const SIDE_MENU_LEN: usize = 16 + 2 * cfg!(unix) as usize;
+const fn side_menu_entries(panel: ActivePanel) -> [MenuEntry; SIDE_MENU_LEN] {
     [
         MenuEntry::action(
             "File listing",
@@ -717,6 +726,16 @@ const fn side_menu_entries(panel: ActivePanel) -> [MenuEntry; 16] {
             "Info",
             "C-x i",
             AppCommand::Panel(panel, PanelCommand::SetView(PanelViewMode::Info)),
+        ),
+        #[cfg(unix)]
+        MenuEntry::action(
+            "Terminal",
+            AppCommand::Panel(panel, PanelCommand::OpenTerminal),
+        ),
+        #[cfg(unix)]
+        MenuEntry::action(
+            "Close terminal...",
+            AppCommand::Panel(panel, PanelCommand::CloseTerminal),
         ),
         MenuEntry::action("Tree", AppCommand::Panel(panel, PanelCommand::OpenTree)),
         MenuEntry::separator(),
@@ -763,8 +782,8 @@ const fn side_menu_entries(panel: ActivePanel) -> [MenuEntry; 16] {
     ]
 }
 
-const LEFT_SIDE_MENU_ENTRIES: [MenuEntry; 16] = side_menu_entries(ActivePanel::Left);
-const RIGHT_SIDE_MENU_ENTRIES: [MenuEntry; 16] = side_menu_entries(ActivePanel::Right);
+const LEFT_SIDE_MENU_ENTRIES: [MenuEntry; SIDE_MENU_LEN] = side_menu_entries(ActivePanel::Left);
+const RIGHT_SIDE_MENU_ENTRIES: [MenuEntry; SIDE_MENU_LEN] = side_menu_entries(ActivePanel::Right);
 
 const FILE_MENU_ENTRIES: [MenuEntry; 23] = [
     MenuEntry::action_with_shortcut("View", "F3", AppCommand::ViewEntry),
@@ -2229,6 +2248,7 @@ enum PendingDialogAction {
         targets: Vec<PathBuf>,
         origin: OperationOrigin,
     },
+    CloseTerminal(TerminalId),
     ConfirmQuit,
     Mkdir {
         base_dir: PathBuf,
@@ -2423,6 +2443,7 @@ impl KeybindingHints {
         let contexts = [
             KeyContext::FileManager,
             KeyContext::FileManagerXMap,
+            KeyContext::Terminal,
             KeyContext::CommandLine,
             KeyContext::Help,
             KeyContext::Jobs,
@@ -2522,6 +2543,7 @@ pub struct AppState {
     pending_external_action_requests: Vec<ExternalActionRequest>,
     pub panels: [PanelState; 2],
     pub active_panel: ActivePanel,
+    terminals: terminal_panes::TerminalPanes,
     panel_views: [PanelViewMode; 2],
     panel_listing_formats: [PanelListingFormat; 2],
     quick_views: [QuickViewState; 2],

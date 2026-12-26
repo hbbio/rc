@@ -33,7 +33,7 @@ impl AppState {
             AppCommand::OpenHelp => self.open_help_screen(),
             AppCommand::CloseHelp => self.close_help_screen(),
             AppCommand::Quit => {
-                if self.settings.confirmation.confirm_quit {
+                if self.settings.confirmation.confirm_quit || self.has_terminals() {
                     self.start_quit_confirmation();
                 } else {
                     self.request_cancel_for_all_jobs();
@@ -56,8 +56,17 @@ impl AppState {
                 self.xmap_pending = true;
                 self.set_status("Extended keymap mode");
             }
+            AppCommand::Panel(panel, PanelCommand::OpenTerminal) => self.open_terminal(panel),
+            AppCommand::Panel(panel, PanelCommand::CloseTerminal) => {
+                self.confirm_close_terminal(panel)
+            }
+            AppCommand::OpenOtherTerminal => self.open_terminal(self.active_panel.other()),
             AppCommand::SwitchPanel => {
-                if self.toggle_active_panel() {
+                if self.focused_terminal().is_some() {
+                    self.focus_listing();
+                } else if self.visible_terminal().is_some() {
+                    self.focus_terminal();
+                } else if self.toggle_active_panel() {
                     self.set_status(format!("Active panel: {}", self.active_panel.label()));
                 } else {
                     self.set_status("The other panel is not a file listing");

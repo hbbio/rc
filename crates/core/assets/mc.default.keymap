@@ -70,6 +70,7 @@ LinkSymbolic = s
 LinkSymbolicRelative = v
 PanelInfo = i
 PanelQuickView = q
+PanelTerminal = b
 ExternalPanelize = exclamation
 VfsList = a
 Jobs = j
@@ -683,6 +684,9 @@ PageUp = pgup
 PageDown = pgdn
 Home = home
 End = end
+
+[terminal]
+PanelOther = ctrl-]
 
 [filemanager:xmap]
 PanelOther = alt-question

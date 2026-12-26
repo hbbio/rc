@@ -159,7 +159,7 @@ fn panel_scroll(state: &AppState, viewport: Rect, point: Position, up: bool) -> 
                 PanelCommand::ScrollQuickView(if up { -3 } else { 3 }),
             )];
         }
-        PanelViewMode::Info => return Vec::new(),
+        PanelViewMode::Info | PanelViewMode::Terminal(_) => return Vec::new(),
         PanelViewMode::Listing => {}
     }
     let mut listing = panel_content_areas(inner)[0];

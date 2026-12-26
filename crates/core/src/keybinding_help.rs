@@ -344,6 +344,18 @@ impl AppState {
             self.xmap_sequence_or_fallback(AppCommand::HotlistAddCurrentDirectory, "Ctrl-X H"),
         );
         replacements.insert(
+            "fm_panel_terminal",
+            self.xmap_sequence_or_fallback(AppCommand::OpenOtherTerminal, "Ctrl-X b"),
+        );
+        replacements.insert(
+            "terminal_files",
+            self.keybinding_primary_or_fallback(
+                KeyContext::Terminal,
+                AppCommand::SwitchPanel,
+                "Ctrl-]",
+            ),
+        );
+        replacements.insert(
             "fm_panel_info",
             self.xmap_sequence_or_fallback(
                 AppCommand::SetOtherPanelView(crate::PanelViewMode::Info),

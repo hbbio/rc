@@ -8,6 +8,9 @@ impl AppState {
         context: KeyContext,
         chord: KeyChord,
     ) -> Option<&'a KeyCommand> {
+        if context == KeyContext::Terminal && self.learned_keymap.has_terminal_escape() {
+            return self.learned_keymap.resolve(context, chord);
+        }
         std::iter::once(context)
             .chain(context.fallback())
             .find_map(|context| {

@@ -29,6 +29,21 @@ rc
 
 The Cargo package is `rust-commander`; the executable is `rc`.
 
+## Terminal panes on Unix
+
+Choose **Left → Terminal** or **Right → Terminal** to start a shell in that panel’s local directory. **Ctrl+X b** opens the opposite panel’s terminal. Each side can keep a session running. One terminal is visible at a time alongside a file listing.
+
+- **Ctrl+]** returns to files. **Tab** from the listing or a click in the terminal restores keyboard focus. While focused, the program receives Tab, Esc, Ctrl+O and function keys. Use Shift+PgUp/PgDn for shell scrollback.
+- **File listing** hides a session. **Terminal** resumes it. Exit the program to restore the listing or choose **Close terminal** to stop it after confirmation.
+- **Ctrl+O** from the file manager still opens the separate persistent shell. Browsing files never changes a pane shell’s working directory.
+
+To give Ctrl+] to your program, set a different return key in your keymap override.
+
+```ini
+[terminal]
+PanelOther = ctrl-g
+```
+
 ## Current scope
 
 The persistent shell, remote connections, and extfs integration are Unix-only. Further Windows support is deferred in the [roadmap](ROADMAP.md).

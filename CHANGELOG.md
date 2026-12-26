@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- On Unix, open an independent terminal from either side menu or use
+  `Ctrl+X b` for the other panel. Press `Ctrl+]` to return to files and
+  `Tab` to focus the running program again. Hidden sessions keep running.
+
 ## [0.4.1] - 2026-12-16
 
 ### Changed
