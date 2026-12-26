@@ -91,6 +91,9 @@ impl AppCommand {
             (KeyContext::FileManager, KeyCommand::ShowDirectorySizes) => {
                 Some(Self::ShowDirectorySizes)
             }
+            (KeyContext::FileManager | KeyContext::FileManagerXMap, KeyCommand::RunInPane) => {
+                Some(Self::RunInPane)
+            }
             (KeyContext::FileManager | KeyContext::FileManagerXMap, KeyCommand::PanelTerminal) => {
                 Some(Self::OpenOtherTerminal)
             }

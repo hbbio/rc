@@ -794,7 +794,8 @@ fn run_event_loop(
                     state.clear_xmap();
                     state.handle_command_line_input(CommandLineInput::Paste(payload))?;
                 }
-                // Outside command-line mode paste is intentionally discarded as one event.
+                // The program prompt accepts text only, never a pasted Enter.
+                Event::Paste(payload) => state.paste_run_in_pane(&payload),
                 _ => {}
             }
         }

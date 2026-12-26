@@ -2199,6 +2199,8 @@ fn side_menus_match_and_options_match_mc_shape() {
             "Active VFS list",
             "Background jobs",
             "Screen list",
+            #[cfg(unix)]
+            "Run in pane...",
             "",
             "Edit extension file",
             "Edit menu file",

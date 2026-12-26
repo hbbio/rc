@@ -60,6 +60,7 @@ impl AppState {
             AppCommand::Panel(panel, PanelCommand::CloseTerminal) => {
                 self.confirm_close_terminal(panel)
             }
+            AppCommand::RunInPane => self.open_run_in_pane(),
             AppCommand::OpenOtherTerminal => self.open_terminal(self.active_panel.other()),
             AppCommand::SwitchPanel => {
                 if self.focused_terminal().is_some() {

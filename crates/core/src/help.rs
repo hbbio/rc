@@ -153,6 +153,9 @@ Terminal panes (Unix):\n\
   {{fm_panel_terminal}} opens the other terminal. Each shell keeps its own directory.\n\
   {{terminal_files}} returns to files. Use {{fm_switch_panel}} or click to focus the terminal.\n\
   File -> Edit in other pane runs your terminal editor beside the listing.\n\
+  {{fm_run_in_pane}} or Command -> Run in pane starts a program in the active\n\
+  directory and displays it opposite. Quote arguments that contain spaces.\n\
+  Use sh -c '...' for shell expansion and pipelines.\n\
   File listing hides a session. Terminal resumes it, even after a panel swap.\n\
   Exit the program to restore the listing, or use Close terminal to stop it.\n\
   Ctrl-O from the file manager still opens the separate full-screen shell.\n\
@@ -705,6 +708,7 @@ fn default_replacements() -> HashMap<&'static str, String> {
         ("fm_hotlist", String::from("Alt-H")),
         ("fm_hotlist_add", String::from("Ctrl-X H")),
         ("fm_panel_info", String::from("Ctrl-X i")),
+        ("fm_run_in_pane", String::from("Ctrl-X w")),
         ("fm_panel_terminal", String::from("Ctrl-X b")),
         ("terminal_files", String::from("Ctrl-]")),
         ("fm_panel_quick_view", String::from("Ctrl-X q")),

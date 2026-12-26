@@ -2085,8 +2085,18 @@ fn render_dialog(
                 layout[0],
             );
 
+            // Single-line inputs edit at the end. Keep the trailing argument
+            // visible when a command outgrows the field, including wide text.
+            let width = usize::from(layout[1].width.saturating_sub(2));
+            let columns = terminal_width(&input.value);
+            let value = if columns > width && width > 0 {
+                let tail = display_column_slice(&input.value, columns - width + 1, width - 1);
+                format!("…{tail}")
+            } else {
+                input.value.clone()
+            };
             frame.render_widget(
-                Paragraph::new(input.value.as_str()).block(
+                Paragraph::new(value).block(
                     Block::default()
                         .borders(Borders::ALL)
                         .border_set(skin.panel_border_set())
@@ -3529,6 +3539,18 @@ mod tests {
         assert!(rendered.contains("F2 tree picker"));
 
         fs::remove_dir_all(&root).expect("temp root should be removable");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn run_in_pane_shows_the_end_of_a_long_command() {
+        let mut app = AppState::new(env::current_dir().unwrap()).unwrap();
+        app.apply(AppCommand::RunInPane).unwrap();
+        app.paste_run_in_pane(&format!("tool {} --last", "界".repeat(35)));
+        let rendered = render_to_text(&app, 90, 24);
+        assert!(rendered.contains("Run in right pane"));
+        assert!(rendered.contains('…'));
+        assert!(rendered.contains("--last"));
     }
 
     #[test]

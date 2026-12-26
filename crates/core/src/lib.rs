@@ -203,6 +203,7 @@ pub enum AppCommand {
     TogglePanels,
     ShowDirectorySizes,
     OpenOtherTerminal,
+    RunInPane,
     SetOtherPanelView(PanelViewMode),
     Panel(ActivePanel, PanelCommand),
     Navigate(NavigationTarget, NavigationMotion),
@@ -501,6 +502,7 @@ impl AppCommand {
             | Self::EnterXMap
             | Self::SwitchPanel
             | Self::OpenOtherTerminal
+            | Self::RunInPane
             | Self::Panel(_, PanelCommand::OpenTerminal | PanelCommand::CloseTerminal)
             | Self::SwapPanels
             | Self::TogglePanels
@@ -827,7 +829,7 @@ const FILE_MENU_ENTRIES: [MenuEntry; 23 + cfg!(unix) as usize] = [
     MenuEntry::action_with_shortcut("Exit", "F10", AppCommand::Quit),
 ];
 
-const COMMAND_MENU_ENTRIES: [MenuEntry; 20] = [
+const COMMAND_MENU_ENTRIES: [MenuEntry; 20 + cfg!(unix) as usize] = [
     MenuEntry::action_with_shortcut("User menu", "F2", AppCommand::OpenUserMenu),
     MenuEntry::action("Directory tree", AppCommand::OpenTree),
     MenuEntry::action_with_literal_shortcut("Find file", "M-?", AppCommand::OpenFindDialog),
@@ -860,6 +862,8 @@ const COMMAND_MENU_ENTRIES: [MenuEntry; 20] = [
     MenuEntry::action_with_shortcut("Active VFS list", "C-x a", AppCommand::OpenActiveVfs),
     MenuEntry::action_with_literal_shortcut("Background jobs", "C-x j", AppCommand::OpenJobsScreen),
     MenuEntry::action_with_shortcut("Screen list", "M-`", AppCommand::OpenScreenList),
+    #[cfg(unix)]
+    MenuEntry::action("Run in pane...", AppCommand::RunInPane),
     MenuEntry::separator(),
     MenuEntry::action(
         "Edit extension file",
@@ -2251,6 +2255,10 @@ enum PendingDialogAction {
     ConfirmDelete {
         targets: Vec<PathBuf>,
         origin: OperationOrigin,
+    },
+    RunInPane {
+        panel: ActivePanel,
+        cwd: PathBuf,
     },
     CloseTerminal(TerminalId),
     ConfirmQuit,

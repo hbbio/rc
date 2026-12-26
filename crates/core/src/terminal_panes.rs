@@ -1,4 +1,6 @@
 //! Panel placement and keyboard focus. The application owns the actual PTYs.
+use std::ffi::OsString;
+
 use crate::*;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -6,8 +8,15 @@ pub struct TerminalId(u64);
 
 #[derive(Debug)]
 pub enum TerminalLaunch {
-    Shell { cwd: PathBuf },
+    Shell {
+        cwd: PathBuf,
+    },
     Editor(ExternalEditRequest),
+    Program {
+        executable: OsString,
+        args: Vec<OsString>,
+        cwd: PathBuf,
+    },
 }
 
 #[derive(Debug)]
@@ -93,6 +102,75 @@ impl AppState {
             let cwd = self.panels[panel.index()].local_directory().to_owned();
             self.launch_in_pane(panel, TerminalLaunch::Shell { cwd });
         }
+    }
+
+    pub(crate) fn open_run_in_pane(&mut self) {
+        let panel = self.active_panel.other();
+        if self.terminal_slot_available(panel) {
+            let cwd = self.active_panel().local_directory().to_owned();
+            self.set_status(format!(
+                "Run from {}",
+                sanitize_display_field(&cwd.to_string_lossy())
+            ));
+            self.run_in_pane_dialog(panel, cwd, String::new());
+        }
+    }
+
+    fn run_in_pane_dialog(&mut self, panel: ActivePanel, cwd: PathBuf, value: String) {
+        self.push_dialog(
+            DialogState::input(
+                format!("Run in {} pane", panel.label()),
+                "Program and arguments (quote paths with spaces)",
+                value,
+            ),
+            PendingDialogAction::RunInPane { panel, cwd },
+        );
+    }
+
+    pub fn paste_run_in_pane(&mut self, text: &str) {
+        let Some(Route::Dialog(dialog)) = self.routes.last_mut() else {
+            return;
+        };
+        if !matches!(dialog.action(), Some(PendingDialogAction::RunInPane { .. })) {
+            return;
+        }
+        if let DialogKind::Input(input) = &mut dialog.state.kind {
+            match sanitize_paste(text) {
+                Ok(value)
+                    if input.value.len().saturating_add(value.len())
+                        <= COMMAND_BUFFER_LIMIT_BYTES =>
+                {
+                    input.value.push_str(&value)
+                }
+                Ok(_) => self.set_status("Command exceeds 64 KiB"),
+                Err(message) => self.set_status(message),
+            }
+        }
+    }
+
+    pub(crate) fn run_in_pane(&mut self, panel: ActivePanel, cwd: PathBuf, command: String) {
+        if !self.terminal_slot_available(panel) {
+            return;
+        }
+        // Split once into native arguments without evaluating shell syntax.
+        let Some(words) = shlex::split(&command) else {
+            self.run_in_pane_dialog(panel, cwd, command);
+            self.set_status("Check quotes and escapes in the program arguments");
+            return;
+        };
+        let mut args = words.into_iter().map(OsString::from);
+        let Some(executable) = args.next().filter(|word| !word.is_empty()) else {
+            self.set_status("No program specified");
+            return;
+        };
+        self.launch_in_pane(
+            panel,
+            TerminalLaunch::Program {
+                executable,
+                args: args.collect(),
+                cwd,
+            },
+        );
     }
 
     pub(crate) fn terminal_slot_available(&mut self, panel: ActivePanel) -> bool {

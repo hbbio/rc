@@ -2,6 +2,7 @@
 //! hidden. Their IDs, placement and keyboard focus belong to the file manager.
 use std::collections::HashMap;
 use std::io;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use crossterm::event::{Event, KeyEventKind, MouseEventKind};
@@ -9,7 +10,8 @@ use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use rc_core::keymap::{KeyChord, KeyCode, KeyCommand, KeyContext, Keymap};
 use rc_core::{
-    AppState, Route, TerminalId, TerminalLaunch, TerminalRequest, sanitize_display_field,
+    AppState, ExternalEditRequest, Route, TerminalId, TerminalLaunch, TerminalRequest,
+    sanitize_display_field,
 };
 use rc_shell::pty::{PtyEvent, PtyProcess};
 
@@ -24,8 +26,24 @@ pub(super) struct TerminalPanes {
 struct TerminalSession {
     process: PtyProcess,
     view: TerminalView,
-    launch: TerminalLaunch,
+    completion: Completion,
     pending_input: Vec<u8>,
+}
+
+// Keep only the data needed on exit. In particular, program arguments do
+// not need to stay in memory throughout a long-lived session.
+enum Completion {
+    Refresh(PathBuf),
+    Edit(ExternalEditRequest),
+}
+
+impl Completion {
+    fn cwd(&self) -> &Path {
+        match self {
+            Self::Refresh(cwd) => cwd,
+            Self::Edit(request) => &request.cwd,
+        }
+    }
 }
 
 impl TerminalPanes {
@@ -152,39 +170,52 @@ fn returns_to_files(state: &AppState, keymap: &Keymap, chord: KeyChord) -> bool 
 impl TerminalSession {
     fn spawn(state: &AppState, launch: TerminalLaunch, body: Rect) -> Result<(Self, String)> {
         let (rows, cols) = dimensions(body);
-        let (program, args, cwd, title) = match &launch {
+        let (program, args, completion, title) = match launch {
             TerminalLaunch::Shell { cwd } => {
-                let shell = rc_shell::resolve_shell(&state.settings().shell, cwd)?.shell;
+                let shell = rc_shell::resolve_shell(&state.settings().shell, &cwd)?.shell;
                 // A shell attached to a TTY is interactive. Unlike Ctrl+O this
                 // session has no private prompt protocol and never receives cd.
                 (
                     shell.program.into_os_string(),
                     Vec::new(),
-                    cwd,
+                    Completion::Refresh(cwd),
                     format!("Terminal · {}", shell.identity),
                 )
             }
+            TerminalLaunch::Program {
+                executable,
+                args,
+                cwd,
+            } => {
+                let name = Path::new(&executable)
+                    .file_name()
+                    .unwrap_or(&executable)
+                    .to_string_lossy();
+                let title = format!("Program · {name}");
+                (executable, args, Completion::Refresh(cwd), title)
+            }
             TerminalLaunch::Editor(request) => {
-                let command = crate::resolve_external_editor_process_command(request)?;
+                let command = crate::resolve_external_editor_process_command(&request)?;
                 let filename = request
                     .path
                     .file_name()
                     .unwrap_or_default()
                     .to_string_lossy();
+                let title = format!("Editor · {filename}");
                 (
                     command.program.into(),
                     command.args,
-                    &request.cwd,
-                    format!("Editor · {filename}"),
+                    Completion::Edit(request),
+                    title,
                 )
             }
         };
-        let process = PtyProcess::spawn(&program, &args, cwd, rows, cols)?;
+        let process = PtyProcess::spawn(&program, &args, completion.cwd(), rows, cols)?;
         Ok((
             Self {
                 process,
                 view: TerminalView::new(rows, cols),
-                launch,
+                completion,
                 pending_input: Vec::new(),
             },
             title,
@@ -253,14 +284,10 @@ impl TerminalSession {
     fn finish(&mut self, state: &mut AppState, id: TerminalId, status: io::Result<Option<i32>>) {
         self.process.shutdown();
         state.terminal_exited(id);
-        let cwd = match &self.launch {
-            TerminalLaunch::Shell { cwd } => cwd,
-            TerminalLaunch::Editor(request) => {
-                crate::finish_editor(state, request, matches!(status, Ok(Some(0))));
-                &request.cwd
-            }
-        };
-        state.refresh_panels_in_directory(cwd);
+        if let Completion::Edit(request) = &self.completion {
+            crate::finish_editor(state, request, matches!(status, Ok(Some(0))));
+        }
+        state.refresh_panels_in_directory(self.completion.cwd());
         state.set_status(match status {
             Ok(Some(code)) => format!("Terminal exited ({code})"),
             Err(error) => format!(

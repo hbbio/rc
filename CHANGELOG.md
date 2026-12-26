@@ -14,6 +14,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   `Tab` to focus the running program again. Hidden sessions keep running.
 - **File → Edit in other pane** opens the selected local file in a terminal
   editor beside the file listing. F4 keeps its existing behavior.
+- **Command → Run in pane** (`Ctrl+X w`) starts an interactive program
+  in the active directory and displays it in the other panel.
 
 ## [0.4.1] - 2026-12-16
 

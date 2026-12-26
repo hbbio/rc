@@ -39,6 +39,8 @@ Choose **Left → Terminal** or **Right → Terminal** to start a shell in that 
 
 Choose **File → Edit in other pane** to open the selected local file in your configured terminal editor, such as Vim, Helix, or Neovim. **F4** keeps its usual behavior, including file associations and graphical editors. Exit the editor to restore the listing. An existing session must be closed before starting a new program on that side.
 
+**Command → Run in pane** (**Ctrl+X w**) launches a program such as `python3 -q` in the active listing’s directory and displays it opposite. Quote arguments with spaces. The program receives its arguments directly. For shell expansion or pipelines, explicitly use `sh -c '...'`.
+
 To give Ctrl+] to your program, set a different return key in your keymap override.
 
 ```ini

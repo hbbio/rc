@@ -455,6 +455,10 @@ impl AppState {
                 DialogResult::PairInputSubmitted { first, second },
             ) => self.save_learned_binding(chord, original, first, second),
             (
+                Some(PendingDialogAction::RunInPane { panel, cwd }),
+                DialogResult::InputSubmitted(command),
+            ) => self.run_in_pane(panel, cwd, command),
+            (
                 Some(PendingDialogAction::FilteredView { cwd }),
                 DialogResult::InputSubmitted(command),
             ) => {

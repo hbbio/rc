@@ -21,6 +21,7 @@ impl AppState {
             && matches!(
                 command,
                 AppCommand::OpenCommandLine
+                    | AppCommand::RunInPane
                     | AppCommand::OpenCommandHistory
                     | AppCommand::FilteredView
                     | AppCommand::PutCurrentSelected

@@ -250,3 +250,73 @@ fn failed_or_blocked_pane_edits_never_replace_sessions_or_enter_history() {
     assert!(panes.sessions.is_empty());
     assert!(!state.has_terminals());
 }
+
+#[test]
+fn run_in_pane_keeps_arguments_literal_and_uses_the_listing_directory() {
+    let (root, mut state, map, mut panes) = setup();
+    let elsewhere = root.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    state.panels[1].cwd = elsewhere.clone();
+    state.apply(AppCommand::RunInPane).unwrap();
+    assert_eq!(state.key_context(), KeyContext::Input);
+    state.paste_run_in_pane(r#"/bin/sh -c 'test -t 0 && printf ready && read -r answer && printf "%s" "$1:$answer" > result' tool "a $HOME; b""#);
+    assert!(state.take_terminal_request().is_none());
+    state.apply(AppCommand::DialogAccept).unwrap();
+    pump(&mut panes, &mut state, VIEWPORT, |p| {
+        p.sessions
+            .values()
+            .any(|s| s.view.screen().contents().contains("ready"))
+    });
+    let id = state.focused_terminal().unwrap();
+    assert_eq!(state.visible_terminal(), Some((ActivePanel::Right, id)));
+    for event in [
+        Event::Paste("accepted".into()),
+        key(Key::Enter, KeyModifiers::NONE),
+    ] {
+        assert!(panes.input(event, &mut state, &map, VIEWPORT).is_none());
+    }
+    pump(&mut panes, &mut state, VIEWPORT, |p| p.sessions.is_empty());
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("result")).unwrap(),
+        "a $HOME; b:accepted"
+    );
+    assert_eq!(state.panels[1].cwd, elsewhere);
+    assert_eq!(
+        state.panel_view_mode(ActivePanel::Right),
+        PanelViewMode::Listing
+    );
+    assert!(!state.has_terminals());
+}
+
+#[test]
+fn program_dialog_requires_explicit_submit_and_preserves_unmatched_quotes() {
+    let (_root, mut state, _map, mut panes) = setup();
+    state.apply(AppCommand::RunInPane).unwrap();
+    state.paste_run_in_pane("bad\0program");
+    assert!(state.status_line.contains("NUL"));
+    state.paste_run_in_pane("printf\n'unfinished");
+    assert_eq!(state.key_context(), KeyContext::Input);
+    assert!(state.take_terminal_request().is_none());
+    state.apply(AppCommand::DialogAccept).unwrap();
+    assert!(state.status_line.contains("quotes"));
+    assert!(state.take_terminal_request().is_none());
+    state.apply(AppCommand::DialogInputChar('\'')).unwrap();
+    state.apply(AppCommand::DialogAccept).unwrap();
+    let Some(TerminalRequest::Open {
+        launch: TerminalLaunch::Program {
+            executable, args, ..
+        },
+        ..
+    }) = state.take_terminal_request()
+    else {
+        panic!("corrected command should be queued");
+    };
+    assert_eq!(executable, "printf");
+    assert_eq!(args, ["unfinished"]);
+    state.apply(AppCommand::RunInPane).unwrap();
+    state.paste_run_in_pane("/bin/sh");
+    state.apply(AppCommand::DialogCancel).unwrap();
+    panes.update(&mut state, VIEWPORT);
+    assert!(panes.sessions.is_empty());
+    assert_eq!(state.key_context(), KeyContext::FileManager);
+}
