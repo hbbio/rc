@@ -13,9 +13,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow};
 use clap::{ArgAction, Parser};
 use crossterm::event::{
-    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-    Event, KeyCode as CrosstermKeyCode, KeyEvent, KeyEventKind, MouseButton, MouseEvent,
-    MouseEventKind,
+    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event,
+    KeyCode as CrosstermKeyCode, KeyEvent, KeyEventKind, MouseButton, MouseEvent, MouseEventKind,
 };
 use crossterm::execute;
 use crossterm::terminal::{
@@ -38,6 +37,8 @@ mod filesystem_watch;
 mod runtime;
 #[cfg(unix)]
 mod subshell;
+mod terminal_input;
+mod terminal_palette;
 mod viewer_watch;
 
 use runtime::RuntimeBridge;
@@ -183,9 +184,7 @@ fn main() -> Result<()> {
 
     let skin_dirs = settings.appearance.skin_dirs.clone();
     state.set_available_skins(rc_ui::list_available_skins_with_search_roots(&skin_dirs));
-    if let Err(error) =
-        rc_ui::configure_skin_with_search_roots(&settings.appearance.skin, &skin_dirs)
-    {
+    if let Err(error) = load_skin(&settings.appearance.skin, &skin_dirs) {
         tracing::warn!(
             "failed to load skin '{}': {error}",
             settings.appearance.skin
@@ -698,9 +697,10 @@ fn run_event_loop(
         } else {
             timeout
         };
-        if event::poll(timeout).context("failed to poll input")? {
+        if let Some(input_event) =
+            terminal_input::next(timeout).context("failed to read input event")?
+        {
             let viewport = terminal.size().context("failed to read terminal size")?;
-            let input_event = event::read().context("failed to read input event")?;
             if matches!(&input_event, Event::Key(_)) {
                 mouse_click_tracker.clear();
             }
@@ -2233,12 +2233,20 @@ fn resolve_external_editor_process_command(
     Ok(ExternalProcessCommand { program, args })
 }
 
+fn load_skin(name: &str, skin_dirs: &[PathBuf]) -> Result<(), String> {
+    if name == rc_ui::AUTO_SKIN_NAME {
+        rc_ui::configure_auto_skin(terminal_palette::query().as_ref())
+    } else {
+        rc_ui::configure_skin_with_search_roots(name, skin_dirs)
+    }
+}
+
 fn apply_pending_skin_change(state: &mut AppState, skin_runtime: &SkinRuntimeConfig) {
     let Some(requested_skin) = state.take_pending_skin_change() else {
         return;
     };
 
-    match rc_ui::configure_skin_with_search_roots(&requested_skin, &skin_runtime.skin_dirs) {
+    match load_skin(&requested_skin, &skin_runtime.skin_dirs) {
         Ok(()) => {
             let applied_skin = rc_ui::current_skin_name();
             state.set_active_skin_name(applied_skin.clone());
@@ -2257,7 +2265,7 @@ fn apply_pending_skin_preview(state: &mut AppState, skin_runtime: &SkinRuntimeCo
         return;
     };
 
-    match rc_ui::configure_skin_with_search_roots(&requested_skin, &skin_runtime.skin_dirs) {
+    match load_skin(&requested_skin, &skin_runtime.skin_dirs) {
         Ok(()) => {
             state.set_preview_skin_name(rc_ui::current_skin_name());
         }
@@ -2273,7 +2281,7 @@ fn apply_pending_skin_revert(state: &mut AppState, skin_runtime: &SkinRuntimeCon
         return;
     };
 
-    match rc_ui::configure_skin_with_search_roots(&original_skin, &skin_runtime.skin_dirs) {
+    match load_skin(&original_skin, &skin_runtime.skin_dirs) {
         Ok(()) => {
             state.clear_preview_skin_name();
         }

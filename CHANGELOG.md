@@ -7,6 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Add the `auto` skin, now the default. It asks the terminal for its colors and
+  derives a readable light or dark scheme from them, including viewer syntax
+  colors. Terminals that do not report their colors get the `default` skin's
+  colors. A skin saved in `settings.ini` is kept; choose `default` for the
+  classic blue panels.
+
 ## [0.4.1] - 2026-12-16
 
 ### Changed
