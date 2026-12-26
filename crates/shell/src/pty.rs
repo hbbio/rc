@@ -51,11 +51,18 @@ impl PtyProcess {
                 "invalid terminal directory",
             ));
         }
-        let mut command = CommandBuilder::new(program);
+        let cwd = std::path::absolute(cwd)?;
+        // portable-pty searches PATH even for names like "bin/tool".
+        // Only bare program names should use PATH on Unix.
+        let mut command = if program.as_encoded_bytes().contains(&b'/') {
+            CommandBuilder::new(cwd.join(program))
+        } else {
+            CommandBuilder::new(program)
+        };
         command.args(args);
-        command.cwd(cwd);
+        command.cwd(&cwd);
         command.env("TERM", "xterm-256color");
-        command.env("PWD", cwd);
+        command.env("PWD", &cwd);
         command.env_remove("LINES");
         command.env_remove("COLUMNS");
         Self::spawn_command(command, rows, columns)

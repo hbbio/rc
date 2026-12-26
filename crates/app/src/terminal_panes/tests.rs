@@ -254,12 +254,15 @@ fn failed_or_blocked_pane_edits_never_replace_sessions_or_enter_history() {
 #[test]
 fn run_in_pane_keeps_arguments_literal_and_uses_the_listing_directory() {
     let (root, mut state, map, mut panes) = setup();
+    let tools = root.path().join("tools");
+    std::fs::create_dir(&tools).unwrap();
+    std::os::unix::fs::symlink("/bin/sh", tools.join("rc-test-shell")).unwrap();
     let elsewhere = root.path().join("elsewhere");
     std::fs::create_dir(&elsewhere).unwrap();
     state.panels[1].cwd = elsewhere.clone();
     state.apply(AppCommand::RunInPane).unwrap();
     assert_eq!(state.key_context(), KeyContext::Input);
-    state.paste_run_in_pane(r#"/bin/sh -c 'test -t 0 && printf ready && read -r answer && printf "%s" "$1:$answer" > result' tool "a $HOME; b""#);
+    state.paste_run_in_pane(r#"tools/rc-test-shell -c 'test -t 0 && printf ready && read -r answer && printf "%s" "$1:$answer" > result' tool "a $HOME; b""#);
     assert!(state.take_terminal_request().is_none());
     state.apply(AppCommand::DialogAccept).unwrap();
     pump(&mut panes, &mut state, VIEWPORT, |p| {
