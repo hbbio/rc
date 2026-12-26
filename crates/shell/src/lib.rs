@@ -8,6 +8,8 @@ mod display;
 mod native_arguments;
 mod path_text;
 #[cfg(unix)]
+pub mod pty;
+#[cfg(unix)]
 pub mod subshell;
 
 pub use backend::{
