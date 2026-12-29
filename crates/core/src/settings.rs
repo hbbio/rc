@@ -225,7 +225,7 @@ pub struct AppearanceSettings {
 impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
-            skin: String::from("default"),
+            skin: String::from("auto"),
             skin_dirs: Vec::new(),
         }
     }

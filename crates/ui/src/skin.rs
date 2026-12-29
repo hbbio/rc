@@ -1,3 +1,4 @@
+use crate::auto_skin::{self, TerminalPalette};
 use crate::bundled_skins::BUNDLED_SKINS;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::symbols::border;
@@ -10,6 +11,9 @@ const HOMEBREW_PREFIX_SKIN_DIR: &str = "/opt/homebrew/share/mc/skins";
 const LOCAL_SKIN_DIR: &str = "/usr/local/share/mc/skins";
 const SYSTEM_SKIN_DIR: &str = "/usr/share/mc/skins";
 
+/// Skin generated from the colors reported by the terminal.
+pub const AUTO_SKIN_NAME: &str = "auto";
+
 static ACTIVE_SKIN: OnceLock<RwLock<Arc<UiSkin>>> = OnceLock::new();
 static BORDER_SYMBOL_POOL: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
 
@@ -19,11 +23,17 @@ pub struct UiSkin {
     styles: HashMap<String, HashMap<String, Style>>,
     panel_border_set: border::Set<'static>,
     dialog_border_set: border::Set<'static>,
+    terminal_palette: Option<TerminalPalette>,
 }
 
 impl UiSkin {
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The palette the skin was generated from, if any.
+    pub(crate) fn terminal_palette(&self) -> Option<&TerminalPalette> {
+        self.terminal_palette.as_ref()
     }
 
     pub fn panel_border_set(&self) -> border::Set<'static> {
@@ -51,6 +61,22 @@ impl UiSkin {
             .copied()
             .map(|specific| default.patch(specific))
             .unwrap_or(default)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn style_keys(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.styles
+            .iter()
+            .flat_map(|(section, keys)| keys.keys().map(|key| (section.as_str(), key.as_str())))
+    }
+
+    pub(crate) fn from_terminal_palette(palette: &TerminalPalette) -> Result<Self, String> {
+        let mut sections = parse_ini(auto_skin::TEMPLATE);
+        sections.insert("aliases".to_string(), palette.aliases());
+        let mut skin = Self::from_sections(AUTO_SKIN_NAME, &sections)?;
+        palette.correct_contrast(&mut skin.styles);
+        skin.terminal_palette = Some(palette.clone());
+        Ok(skin)
     }
 
     fn fallback() -> Self {
@@ -100,10 +126,22 @@ impl UiSkin {
             styles,
             panel_border_set: border::PLAIN,
             dialog_border_set: border::PLAIN,
+            terminal_palette: None,
+        }
+    }
+
+    /// The `auto` skin for a terminal that did not report its colors.
+    fn auto_fallback() -> Self {
+        Self {
+            name: AUTO_SKIN_NAME.to_string(),
+            ..Self::fallback()
         }
     }
 
     fn from_named_skin(name: &str, extra_skin_dirs: &[PathBuf]) -> Result<Self, String> {
+        if name == AUTO_SKIN_NAME {
+            return Ok(Self::auto_fallback());
+        }
         match resolve_skin(name, extra_skin_dirs).ok_or_else(|| {
             format!(
                 "unable to locate skin '{name}' in: {}",
@@ -125,9 +163,15 @@ impl UiSkin {
     }
 
     fn from_ini(name: &str, source: &str) -> Result<Self, String> {
-        let sections = parse_ini(source);
+        Self::from_sections(name, &parse_ini(source))
+    }
+
+    fn from_sections(
+        name: &str,
+        sections: &HashMap<String, HashMap<String, String>>,
+    ) -> Result<Self, String> {
         let aliases = sections.get("aliases").cloned().unwrap_or_default();
-        let styles = parse_styles(&sections, &aliases);
+        let styles = parse_styles(sections, &aliases);
         let lines = sections.get("lines").cloned().unwrap_or_default();
         let panel_border_set = parse_border_set(&lines, false);
         let dialog_border_set = parse_border_set(&lines, true);
@@ -141,6 +185,7 @@ impl UiSkin {
             styles,
             panel_border_set,
             dialog_border_set,
+            terminal_palette: None,
         })
     }
 }
@@ -152,16 +197,30 @@ pub fn configure_skin(name: &str, skin_dir: Option<&Path>) -> Result<(), String>
     configure_skin_with_search_roots(name, &extra_dirs)
 }
 
+/// `auto` gets the default skin's colors here; use [`configure_auto_skin`] to supply the
+/// terminal's palette.
 pub fn configure_skin_with_search_roots(
     name: &str,
     extra_skin_dirs: &[PathBuf],
 ) -> Result<(), String> {
-    let skin = Arc::new(UiSkin::from_named_skin(name, extra_skin_dirs)?);
+    activate_skin(UiSkin::from_named_skin(name, extra_skin_dirs)?)
+}
+
+/// Activates the `auto` skin, using the default skin's colors when the terminal
+/// did not report its own.
+pub fn configure_auto_skin(palette: Option<&TerminalPalette>) -> Result<(), String> {
+    activate_skin(match palette {
+        Some(palette) => UiSkin::from_terminal_palette(palette)?,
+        None => UiSkin::auto_fallback(),
+    })
+}
+
+fn activate_skin(skin: UiSkin) -> Result<(), String> {
     let store = ACTIVE_SKIN.get_or_init(|| RwLock::new(Arc::new(UiSkin::fallback())));
     let mut guard = store
         .write()
         .map_err(|_| String::from("skin store lock poisoned"))?;
-    *guard = skin;
+    *guard = Arc::new(skin);
     Ok(())
 }
 
@@ -188,6 +247,7 @@ pub fn list_available_skins_with_search_roots(extra_skin_dirs: &[PathBuf]) -> Ve
     let mut names = BUNDLED_SKINS
         .iter()
         .map(|(name, _)| (*name).to_string())
+        .chain([AUTO_SKIN_NAME.to_string()])
         .collect::<BTreeSet<_>>();
 
     for directory in filesystem_search_dirs(extra_skin_dirs) {
@@ -608,6 +668,22 @@ mod tests {
         let skin = UiSkin::from_named_skin("julia256", &[])
             .expect("embedded non-default skin should parse");
         assert_eq!(skin.name(), "julia256");
+    }
+
+    #[test]
+    fn every_advertised_built_in_skin_loads_by_name() {
+        let advertised = list_available_skins(None);
+        for name in BUNDLED_SKINS
+            .iter()
+            .map(|(name, _)| *name)
+            .chain([AUTO_SKIN_NAME])
+        {
+            assert!(advertised.iter().any(|candidate| candidate == name));
+            let skin = UiSkin::from_named_skin(name, &[]).expect("built-in skin should load");
+            assert_eq!(skin.name(), name);
+        }
+        let auto = UiSkin::from_named_skin(AUTO_SKIN_NAME, &[]).expect("auto should load");
+        assert_eq!(auto.styles, UiSkin::fallback().styles);
     }
 
     #[test]

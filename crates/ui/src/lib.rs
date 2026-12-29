@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod auto_skin;
 mod bundled_skins;
 mod mouse;
 mod renmov;
@@ -40,18 +41,21 @@ use syntect::highlighting::{
 use syntect::parsing::{ParseState, ScopeStack, SyntaxReference, SyntaxSet};
 use unicode_segmentation::UnicodeSegmentation;
 
-use skin::{UiSkin, current_skin};
+pub use auto_skin::{Rgb, TerminalPalette};
 pub use skin::{
-    configure_skin, configure_skin_with_search_roots, current_skin_name, list_available_skins,
-    list_available_skins_with_search_roots,
+    AUTO_SKIN_NAME, configure_auto_skin, configure_skin, configure_skin_with_search_roots,
+    current_skin_name, list_available_skins, list_available_skins_with_search_roots,
 };
+use skin::{UiSkin, current_skin};
 
 struct HighlightResources {
     theme: Theme,
+    terminal_palette: Option<TerminalPalette>,
 }
 
 struct CachedHighlightResources {
     skin_name: String,
+    viewer_style: Style,
     resources: Arc<HighlightResources>,
 }
 
@@ -1670,15 +1674,18 @@ fn highlighted_viewer_window(viewer: &ViewerState, visible_lines: usize) -> Opti
 fn highlight_resources() -> Option<Arc<HighlightResources>> {
     let skin = current_skin();
     let skin_name = skin.name().to_string();
+    // The auto skin keeps its name when the terminal's colors change.
+    let viewer_style = skin.style("viewer", "_default_");
     let cache = HIGHLIGHT_RESOURCES.get_or_init(|| Mutex::new(None));
     let mut cache_guard = cache.lock().ok()?;
     if cache_guard
         .as_ref()
-        .is_none_or(|cached| cached.skin_name != skin_name)
+        .is_none_or(|cached| cached.skin_name != skin_name || cached.viewer_style != viewer_style)
     {
         let resources = Arc::new(build_highlight_resources_for_skin(skin.as_ref())?);
         *cache_guard = Some(CachedHighlightResources {
             skin_name,
+            viewer_style,
             resources: Arc::clone(&resources),
         });
         if let Ok(mut viewer_cache) = viewer_highlight_cache().lock() {
@@ -1692,26 +1699,46 @@ fn highlight_resources() -> Option<Arc<HighlightResources>> {
 }
 
 fn build_highlight_resources_for_skin(skin: &UiSkin) -> Option<HighlightResources> {
+    let viewer_style = skin.style("viewer", "_default_");
+    let foreground = viewer_style.fg.and_then(syntect_color_from_ratatui);
+    let background = viewer_style.bg.and_then(syntect_color_from_ratatui);
+    let terminal_palette = skin.terminal_palette();
+    let light = terminal_palette.is_some()
+        && background.is_some_and(|color| auto_skin::is_light((color.r, color.g, color.b)));
     let themes = syntect::highlighting::ThemeSet::load_defaults();
     let mut theme = themes
         .themes
-        .get("base16-ocean.dark")
+        .get(if light {
+            "base16-ocean.light"
+        } else {
+            "base16-ocean.dark"
+        })
         .cloned()
         .or_else(|| themes.themes.values().next().cloned())?;
 
-    let viewer_style = skin.style("viewer", "_default_");
-    if let Some(foreground) = viewer_style.fg.and_then(syntect_color_from_ratatui) {
+    if let Some(foreground) = foreground {
         theme.settings.foreground = Some(foreground);
     }
-    if let Some(background) = viewer_style.bg.and_then(syntect_color_from_ratatui) {
+    if let Some(background) = background {
         theme.settings.background = Some(background);
     }
     for scope in &mut theme.scopes {
         // Keep syntax foreground accents, but let the viewer surface own the background.
         scope.style.background = None;
+        if let (Some(palette), Some(color), Some(base)) = (
+            terminal_palette,
+            scope.style.foreground.as_mut(),
+            background,
+        ) {
+            (color.r, color.g, color.b) = palette
+                .readable_syntax_color((color.r, color.g, color.b), (base.r, base.g, base.b));
+        }
     }
 
-    Some(HighlightResources { theme })
+    Some(HighlightResources {
+        theme,
+        terminal_palette: terminal_palette.cloned(),
+    })
 }
 
 fn highlight_syntax_set() -> &'static SyntaxSet {
@@ -1833,7 +1860,12 @@ impl CachedViewerHighlight {
                 raw_line.as_str(),
                 &highlighter,
             )
-            .map(|(style, text)| Span::styled(text.to_string(), syntect_style(style)))
+            .map(|(style, text)| {
+                Span::styled(
+                    text.to_string(),
+                    syntect_style(style, resources.terminal_palette.as_ref()),
+                )
+            })
             .collect();
             self.highlighted_lines.push(Line::from(spans));
         }
@@ -1885,12 +1917,11 @@ fn pad_line_to_width(mut line: String, width: usize) -> Line<'static> {
     Line::from(line)
 }
 
-fn syntect_style(style: SyntectStyle) -> Style {
-    let mut ratatui_style = Style::default().fg(Color::Rgb(
-        style.foreground.r,
-        style.foreground.g,
-        style.foreground.b,
-    ));
+fn syntect_style(style: SyntectStyle, terminal_palette: Option<&TerminalPalette>) -> Style {
+    let SyntectColor { r, g, b, .. } = style.foreground;
+    let foreground =
+        terminal_palette.map_or(Color::Rgb(r, g, b), |palette| palette.color((r, g, b)));
+    let mut ratatui_style = Style::default().fg(foreground);
 
     if style.font_style.contains(FontStyle::BOLD) {
         ratatui_style = ratatui_style.add_modifier(Modifier::BOLD);
@@ -4673,6 +4704,54 @@ mod tests {
     }
 
     #[test]
+    fn auto_skin_syntax_colors_are_readable_in_the_supported_color_depth() {
+        let root = temp_root("viewer-auto-skin");
+        let path = root.join("sample.rs");
+        fs::write(
+            &path,
+            "// comment\nfn main() { let text = \"string\"; call(42, true); }\n",
+        )
+        .unwrap();
+        let viewer = ViewerState::open(path).unwrap();
+        let mocha = ((0xcd, 0xd6, 0xf4), (0x1e, 0x1e, 0x2e));
+        let latte = ((0x4c, 0x4f, 0x69), (0xef, 0xf1, 0xf5));
+        for (foreground, background) in [mocha, latte] {
+            for true_color in [true, false] {
+                let skin = UiSkin::from_terminal_palette(&TerminalPalette {
+                    foreground,
+                    background,
+                    ansi: [None; 8],
+                    true_color,
+                })
+                .unwrap();
+                let resources = build_highlight_resources_for_skin(&skin).unwrap();
+                let mut cache = CachedViewerHighlight::new(&viewer, &resources);
+                while cache.highlighted_lines.len() < 2 {
+                    cache.highlight_towards(&viewer, 2, &resources);
+                }
+                let rgb = |color| {
+                    let color = syntect_color_from_ratatui(color).unwrap();
+                    (color.r, color.g, color.b)
+                };
+                let surface = rgb(skin.style("viewer", "_default_").bg.unwrap());
+                let colors: std::collections::HashSet<_> = cache
+                    .highlighted_lines
+                    .iter()
+                    .flat_map(|line| &line.spans)
+                    .filter_map(|span| span.style.fg)
+                    .collect();
+                assert!(colors.len() > 3, "syntax should be highlighted");
+                for color in colors {
+                    assert_eq!(matches!(color, Color::Rgb(..)), true_color, "{color:?}");
+                    let ratio = auto_skin::contrast(rgb(color), surface);
+                    assert!(ratio >= 4.5, "{color:?} is {ratio:.2}:1");
+                }
+            }
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn budgeted_highlighting_preserves_multiline_parse_state() {
         use syntect::easy::HighlightLines;
 
@@ -4700,7 +4779,7 @@ mod tests {
                 .highlight_line(line, syntax_set)
                 .unwrap()
                 .into_iter()
-                .map(|(style, text)| Span::styled(text.to_string(), syntect_style(style)))
+                .map(|(style, text)| Span::styled(text.to_string(), syntect_style(style, None)))
                 .collect();
             assert_eq!(cache.highlighted_lines[index], Line::from(spans));
         }
