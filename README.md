@@ -23,13 +23,15 @@ Existing MC skins, menus, extension rules, and extfs helpers provide a starting 
 Requires Rust 1.100 or newer and an ANSI-compatible terminal.
 
 ```sh
-cargo install rust-commander --version 0.4.2 --locked
+cargo install rust-commander --version 0.4.1 --locked
 rc
 ```
 
 The Cargo package is `rust-commander`; the executable is `rc`.
 
-## Terminal panes on Unix
+## Terminal panes on Unix (unreleased)
+
+To try terminal panes, [run rc from a checkout](#contribute).
 
 Choose **Left → Terminal** or **Right → Terminal** to start a shell in that panel’s local directory. **Ctrl+X b** opens the opposite panel’s terminal. Each side can keep a session running. One terminal is visible at a time alongside a file listing.
 

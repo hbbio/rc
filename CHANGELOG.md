@@ -7,7 +7,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
-## [0.4.2] - 2026-12-26
+### Breaking changes
+
+- In `rc_core`, terminal panes add variants to `PanelViewMode`, `PanelCommand`,
+  `AppCommand`, `KeyContext`, and `KeyCommand`. Update exhaustive matches on
+  these enums and upgrade `rc_core` and `rc_ui` together.
 
 ### Added
 
@@ -338,8 +342,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Added bounded, cancelable, request-correlated background work throughout expensive
   filesystem workflows.
 
-[Unreleased]: https://github.com/hbbio/rc/compare/v0.4.2...HEAD
-[0.4.2]: https://github.com/hbbio/rc/compare/v0.4.1...v0.4.2
+[Unreleased]: https://github.com/hbbio/rc/compare/v0.4.1...HEAD
 [0.4.1]: https://github.com/hbbio/rc/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/hbbio/rc/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/hbbio/rc/compare/v0.3.0...v0.3.1
