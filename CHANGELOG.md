@@ -32,6 +32,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   is running now refreshes file metadata after the command finishes, without
   running the command twice.
 
+### Security
+
+- Update `zbus` to 6.11.1 on Linux and require at least 6.10.0 to address
+  [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html)
+  and [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740.html).
+
 ## [0.4.1] - 2026-12-16
 
 ### Changed
