@@ -8,6 +8,48 @@ fn scroll(app: &mut AppState, x: u16, y: u16, width: u16, height: u16, direction
 }
 
 #[test]
+fn clicks_follow_the_visible_menu_rows_after_scrolling() {
+    let mut app = AppState::new(env::current_dir().unwrap()).unwrap();
+    for (index, height, label) in [
+        (1, 26, "Quick cd"),
+        (1, 24, "Copy"),
+        (1, 12, "Exit"),
+        #[cfg(unix)]
+        (1, 24, "Edit in other pane"),
+        #[cfg(unix)]
+        (2, 23, "Run in pane..."),
+        #[cfg(unix)]
+        (0, 20, "Close terminal..."),
+    ] {
+        app.apply(AppCommand::OpenMenuBarAt(index)).unwrap();
+        app.apply(AppCommand::Navigate(
+            NavigationTarget::Menu,
+            NavigationMotion::End,
+        ))
+        .unwrap();
+        let Route::Menu(menu) = app.top_route() else {
+            panic!("expected a menu")
+        };
+        let screen = render_to_text(&app, 80, height);
+        let row = screen
+            .lines()
+            .position(|line| line.contains(label))
+            .unwrap() as u16;
+        let column = menu.popup_origin_x() + 2;
+        let click = |row| {
+            commands_for_left_click(&app, column, row, 80, height)
+                .unwrap()
+                .primary
+        };
+        let AppCommand::MenuSelectAt(selected) = click(row) else {
+            panic!("expected to select {label}");
+        };
+        assert_eq!(menu.active_entries()[selected].label, label, "{screen}");
+        assert_eq!(click(height - 1), AppCommand::CloseMenu, "bottom border");
+    }
+}
+
+#[test]
 fn wheel_scrolls_the_hovered_panel_using_its_rendered_grid_and_clamps() {
     let root = temp_root("wheel-grid");
     for n in 0..95 {

@@ -1,6 +1,6 @@
 use crate::layout::{
-    ScreenRect, find_results_layout, hotlist_layout, listbox_dialog_layout, tree_layout,
-    visible_window,
+    MenuPopupLayout, ScreenRect, find_results_layout, hotlist_layout, listbox_dialog_layout,
+    tree_layout, visible_window,
 };
 use crate::*;
 
@@ -278,7 +278,9 @@ impl AppState {
     ) -> Option<MouseClickCommands> {
         let viewport = ScreenRect::new(0, 0, viewport_width, viewport_height);
         match self.top_route() {
-            Route::FileManager | Route::Menu(_) => self.menu_commands_for_left_click(column, row),
+            Route::FileManager | Route::Menu(_) => {
+                self.menu_commands_for_left_click(viewport, column, row)
+            }
             Route::CommandLine(_) => None,
             Route::FindResults(results) => {
                 let layout = find_results_layout(viewport);
@@ -356,7 +358,33 @@ impl AppState {
         }
     }
 
-    fn menu_commands_for_left_click(&self, column: u16, row: u16) -> Option<MouseClickCommands> {
+    /// Keep the first row fixed until the selection reaches the bottom of a
+    /// clipped popup. Separators occupy a row just like selectable entries.
+    pub fn menu_popup_layout(&self, menu: &MenuState, viewport: ScreenRect) -> MenuPopupLayout {
+        let x = menu.popup_origin_x().min(viewport.width.saturating_sub(1));
+        let outer = ScreenRect::new(
+            viewport.x.saturating_add(x),
+            viewport.y.saturating_add(1),
+            self.menu_popup_width(menu).min(viewport.width - x),
+            menu.popup_height().min(viewport.height.saturating_sub(1)),
+        );
+        let list = outer.inset(1);
+        let first_entry = menu
+            .selected_entry
+            .saturating_sub(usize::from(list.height.saturating_sub(1)));
+        MenuPopupLayout {
+            outer,
+            list,
+            first_entry,
+        }
+    }
+
+    fn menu_commands_for_left_click(
+        &self,
+        viewport: ScreenRect,
+        column: u16,
+        row: u16,
+    ) -> Option<MouseClickCommands> {
         if self.show_menu_bar()
             && row == 0
             && let Some(menu_index) = top_menu_hit_test(column)
@@ -370,10 +398,16 @@ impl AppState {
             return None;
         };
 
-        if let Some(entry_index) = self.menu_hit_test_entry(menu, column, row) {
-            return Some(MouseClickCommands::primary(AppCommand::MenuSelectAt(
-                entry_index,
-            )));
+        let layout = self.menu_popup_layout(menu, viewport);
+        if layout.list.contains(column, row) {
+            let index = layout.first_entry + usize::from(row - layout.list.y);
+            if menu
+                .active_entries()
+                .get(index)
+                .is_some_and(|entry| entry.selectable)
+            {
+                return Some(MouseClickCommands::primary(AppCommand::MenuSelectAt(index)));
+            }
         }
 
         Some(MouseClickCommands::primary(AppCommand::CloseMenu))
@@ -431,29 +465,6 @@ impl AppState {
 
     pub fn selected_job_record(&self) -> Option<&JobRecord> {
         self.jobs.jobs().get(self.jobs_cursor)
-    }
-
-    fn menu_hit_test_entry(&self, menu: &MenuState, column: u16, row: u16) -> Option<usize> {
-        let x = menu.popup_origin_x();
-        let y = 1u16;
-        let width = self.menu_popup_width(menu);
-        let items = menu.active_entries().len() as u16;
-        if items == 0 {
-            return None;
-        }
-
-        if row < y + 1 || row >= y + 1 + items {
-            return None;
-        }
-        if column < x + 1 || column >= x + width.saturating_sub(1) {
-            return None;
-        }
-
-        let index = (row - (y + 1)) as usize;
-        menu.active_entries()
-            .get(index)
-            .filter(|entry| entry.selectable)
-            .map(|_| index)
     }
 }
 

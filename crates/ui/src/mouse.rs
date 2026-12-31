@@ -84,19 +84,10 @@ pub fn commands_for_scroll(
             terminal_rect(hotlist_layout(screen).list),
             navigate(NavigationTarget::Hotlist),
         ),
-        Route::Menu(menu) => {
-            if height <= 2 {
-                return Vec::new();
-            }
-            let x = menu.popup_origin_x().min(width.saturating_sub(1));
-            let popup = Rect::new(
-                x,
-                1,
-                state.menu_popup_width(menu).min(width.saturating_sub(x)),
-                menu.popup_height().min(height.saturating_sub(1)),
-            );
-            (inner(popup), navigate(NavigationTarget::Menu))
-        }
+        Route::Menu(menu) => (
+            terminal_rect(state.menu_popup_layout(menu, screen).list),
+            navigate(NavigationTarget::Menu),
+        ),
         Route::Dialog(dialog) => match &dialog.kind {
             DialogKind::Listbox(listbox) => (
                 terminal_rect(

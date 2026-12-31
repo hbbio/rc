@@ -24,6 +24,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - **Command → Run in pane** (`Ctrl+X w`) starts an interactive program
   in the active directory and displays it in the other panel.
 
+### Fixed
+
+- Clicking a scrolled menu now selects the visible command. On short
+  terminals, clicking **Quick cd** could previously trigger **Delete**.
+
 ## [0.4.1] - 2026-12-16
 
 ### Changed

@@ -53,6 +53,13 @@ pub struct ListOverlayLayout {
     pub footer: ScreenRect,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MenuPopupLayout {
+    pub outer: ScreenRect,
+    pub list: ScreenRect,
+    pub first_entry: usize,
+}
+
 pub const STANDARD_DIALOG_WIDTH: u16 = 56;
 pub const STANDARD_DIALOG_HEIGHT: u16 = 14;
 pub const FIND_DIALOG_WIDTH: u16 = 88;

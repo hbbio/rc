@@ -2874,22 +2874,12 @@ fn render_hotlist_screen(frame: &mut Frame, app: &AppState, skin: &UiSkin) {
 }
 
 fn render_menu_overlay(frame: &mut Frame, state: &AppState, menu: &MenuState, skin: &UiSkin) {
-    let area = frame.area();
-    if area.height <= 2 {
+    let layout = state.menu_popup_layout(menu, frame_area(frame));
+    let popup = terminal_rect(layout.outer);
+    if popup.width == 0 || popup.height < 2 {
         return;
     }
 
-    let popup_x = menu.popup_origin_x().min(area.width.saturating_sub(1));
-    let popup_y = 1u16;
-    let popup_width = state
-        .menu_popup_width(menu)
-        .min(area.width.saturating_sub(popup_x));
-    let popup_height = menu.popup_height().min(area.height.saturating_sub(popup_y));
-    if popup_width == 0 || popup_height == 0 {
-        return;
-    }
-
-    let popup = Rect::new(popup_x, popup_y, popup_width, popup_height);
     frame.render_widget(Clear, popup);
 
     let block = Block::default()
@@ -2897,7 +2887,7 @@ fn render_menu_overlay(frame: &mut Frame, state: &AppState, menu: &MenuState, sk
         .border_set(skin.dialog_border_set())
         .border_style(skin.style("menu", "_default_"))
         .style(skin.style("menu", "_default_"));
-    let inner = block.inner(popup);
+    let inner = terminal_rect(layout.list);
     frame.render_widget(block, popup);
 
     // Reserve one column for the list highlight symbol.
@@ -2905,6 +2895,8 @@ fn render_menu_overlay(frame: &mut Frame, state: &AppState, menu: &MenuState, sk
     let items: Vec<ListItem<'_>> = menu
         .active_entries()
         .iter()
+        .skip(layout.first_entry)
+        .take(usize::from(inner.height))
         .map(|entry| {
             if !entry.selectable && entry.label.is_empty() {
                 let line = "-".repeat(content_width.max(1));
@@ -2941,7 +2933,7 @@ fn render_menu_overlay(frame: &mut Frame, state: &AppState, menu: &MenuState, sk
         .highlight_symbol(" ");
     let mut state = ListState::default();
     if !menu.active_entries().is_empty() {
-        state.select(Some(menu.selected_entry));
+        state.select(Some(menu.selected_entry - layout.first_entry));
     }
     frame.render_stateful_widget(list, inner, &mut state);
 }
