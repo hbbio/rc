@@ -406,14 +406,14 @@ impl AppState {
 
         for (panel, matches_directory) in panels.into_iter().zip(matching_panels) {
             if matches_directory {
-                self.queue_panel_refresh(panel);
+                self.refresh_panel_after_change(panel);
             }
         }
     }
 
     pub fn refresh_panels(&mut self) {
-        self.queue_panel_refresh(ActivePanel::Left);
-        self.queue_panel_refresh(ActivePanel::Right);
+        self.refresh_panel_after_change(ActivePanel::Left);
+        self.refresh_panel_after_change(ActivePanel::Right);
     }
 
     pub fn move_cursor(&mut self, delta: isize) {

@@ -28,6 +28,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Clicking a scrolled menu now selects the visible command. On short
   terminals, clicking **Quick cd** could previously trigger **Delete**.
+- Closing a terminal or finishing a file operation while **External panelize**
+  is running now refreshes file metadata after the command finishes, without
+  running the command twice.
 
 ## [0.4.1] - 2026-12-16
 
