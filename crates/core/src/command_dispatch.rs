@@ -10,6 +10,7 @@ impl AppState {
                 AppCommand::Move
                     | AppCommand::Delete
                     | AppCommand::EditEntry
+                    | AppCommand::EditInOtherPane
                     | AppCommand::OpenConfirmDialog
                     | AppCommand::OpenInputDialog
             )
@@ -20,6 +21,7 @@ impl AppState {
             && matches!(
                 command,
                 AppCommand::OpenCommandLine
+                    | AppCommand::RunInPane
                     | AppCommand::OpenCommandHistory
                     | AppCommand::FilteredView
                     | AppCommand::PutCurrentSelected

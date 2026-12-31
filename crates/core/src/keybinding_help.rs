@@ -67,6 +67,11 @@ impl AppState {
         if let Some(dynamic) = dynamic {
             return dynamic.to_string();
         }
+        if entry.command == AppCommand::RunInPane {
+            return self
+                .xmap_keybinding_label(entry.command)
+                .unwrap_or_default();
+        }
         entry.shortcut.to_string()
     }
 
@@ -342,6 +347,22 @@ impl AppState {
         replacements.insert(
             "fm_hotlist_add",
             self.xmap_sequence_or_fallback(AppCommand::HotlistAddCurrentDirectory, "Ctrl-X H"),
+        );
+        replacements.insert(
+            "fm_run_in_pane",
+            self.xmap_sequence_or_fallback(AppCommand::RunInPane, "Ctrl-X w"),
+        );
+        replacements.insert(
+            "fm_panel_terminal",
+            self.xmap_sequence_or_fallback(AppCommand::OpenOtherTerminal, "Ctrl-X b"),
+        );
+        replacements.insert(
+            "terminal_files",
+            self.keybinding_primary_or_fallback(
+                KeyContext::Terminal,
+                AppCommand::SwitchPanel,
+                "Ctrl-]",
+            ),
         );
         replacements.insert(
             "fm_panel_info",

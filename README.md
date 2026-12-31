@@ -29,6 +29,27 @@ rc
 
 The Cargo package is `rust-commander`; the executable is `rc`.
 
+## Terminal panes on Unix (unreleased)
+
+To try terminal panes, [run rc from a checkout](#contribute).
+
+Choose **Left → Terminal** or **Right → Terminal** to start a shell in that panel’s local directory. **Ctrl+X b** opens the opposite panel’s terminal. Each side can keep a session running. One terminal is visible at a time alongside a file listing.
+
+- **Ctrl+]** returns to files. **Tab** from the listing or a click in the terminal restores keyboard focus. While focused, the program receives Tab, Esc, Ctrl+O and function keys. Use Shift+PgUp/PgDn for shell scrollback.
+- **File listing** hides a session. **Terminal** resumes it. Exit the program to restore the listing or choose **Close terminal** to stop it after confirmation.
+- **Ctrl+O** from the file manager still opens the separate persistent shell. Browsing files never changes a pane shell’s working directory.
+
+Choose **File → Edit in other pane** to open the selected local file in your configured terminal editor, such as Vim, Helix, or Neovim. **F4** keeps its usual behavior, including file associations and graphical editors. Exit the editor to restore the listing. An existing session must be closed before starting a new program on that side.
+
+**Command → Run in pane** (**Ctrl+X w**) launches a program such as `python3 -q` in the active listing’s directory and displays it opposite. Quote arguments with spaces. The program receives its arguments directly. For shell expansion or pipelines, explicitly use `sh -c '...'`.
+
+To give Ctrl+] to your program, set a different return key in your keymap override.
+
+```ini
+[terminal]
+PanelOther = ctrl-g
+```
+
 ## Current scope
 
 The persistent shell, remote connections, and extfs integration are Unix-only. Further Windows support is deferred in the [roadmap](ROADMAP.md).

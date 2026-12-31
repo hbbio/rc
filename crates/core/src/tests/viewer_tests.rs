@@ -283,7 +283,9 @@ fn edit_entry_on_file_queues_external_editor_request() {
     app.active_panel_mut().cursor = file_index;
 
     assert_eq!(
-        app.open_selected_file_in_editor_with_resolver(|| Some(String::from("nvim"))),
+        app.open_selected_file_in_editor_with_resolver(EditorTarget::Foreground, || Some(
+            String::from("nvim")
+        )),
         EditSelectionResult::OpenedExternal
     );
 
@@ -318,7 +320,7 @@ fn edit_entry_requires_external_editor() {
     app.active_panel_mut().cursor = file_index;
 
     assert_eq!(
-        app.open_selected_file_in_editor_with_resolver(|| None),
+        app.open_selected_file_in_editor_with_resolver(EditorTarget::Foreground, || None),
         EditSelectionResult::NoEditorResolved
     );
     assert!(

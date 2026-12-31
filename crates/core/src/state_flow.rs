@@ -31,6 +31,7 @@ impl AppState {
         }
         self.panels.swap(0, 1);
         self.panel_views.swap(0, 1);
+        self.terminals.swap();
         self.panel_listing_formats.swap(0, 1);
         self.selection_sizes.swap(0, 1);
         self.panelized_result_history.swap(0, 1);
@@ -81,6 +82,7 @@ impl AppState {
             pending_external_action_requests: Vec::new(),
             panels: [left, right],
             active_panel: ActivePanel::Left,
+            terminals: Default::default(),
             panel_views: [PanelViewMode::Listing; 2],
             panel_listing_formats: [PanelListingFormat::Full; 2],
             quick_views: std::array::from_fn(|_| QuickViewState::default()),
@@ -298,7 +300,17 @@ impl AppState {
 
     pub(crate) fn set_panel_view_mode(&mut self, panel: ActivePanel, mode: PanelViewMode) {
         match mode {
+            PanelViewMode::Terminal(id) => self.show_terminal(panel, id),
             PanelViewMode::Listing => {
+                if matches!(self.panel_view_mode(panel), PanelViewMode::Terminal(_)) {
+                    self.focus_listing();
+                    self.panel_views[panel.index()] = PanelViewMode::Listing;
+                    self.set_status(format!(
+                        "{} terminal hidden. Choose Terminal to resume",
+                        panel.label()
+                    ));
+                    return;
+                }
                 self.deactivate_quick_view(panel);
                 self.panel_views[panel.index()] = PanelViewMode::Listing;
                 if self.exit_panelize_mode_for(panel) {
@@ -394,14 +406,14 @@ impl AppState {
 
         for (panel, matches_directory) in panels.into_iter().zip(matching_panels) {
             if matches_directory {
-                self.queue_panel_refresh(panel);
+                self.refresh_panel_after_change(panel);
             }
         }
     }
 
     pub fn refresh_panels(&mut self) {
-        self.queue_panel_refresh(ActivePanel::Left);
-        self.queue_panel_refresh(ActivePanel::Right);
+        self.refresh_panel_after_change(ActivePanel::Left);
+        self.refresh_panel_after_change(ActivePanel::Right);
     }
 
     pub fn move_cursor(&mut self, delta: isize) {
@@ -523,16 +535,30 @@ impl AppState {
         exited
     }
 
-    pub(crate) fn open_selected_file_in_editor(&mut self) -> EditSelectionResult {
+    pub(crate) fn open_selected_file_in_editor(&mut self, target: EditorTarget) {
+        if target == EditorTarget::OtherPane
+            && !self.terminal_slot_available(self.active_panel.other())
+        {
+            return;
+        }
         let configured_editor = self.settings.configuration.editor_command.clone();
-        self.open_selected_file_in_editor_with_resolver(|| {
+        let result = self.open_selected_file_in_editor_with_resolver(target, || {
             resolve_external_editor_command(configured_editor.as_deref())
-        })
+        });
+        self.set_status(match result {
+            EditSelectionResult::OpenedExternal => "Opening external editor...",
+            EditSelectionResult::NoEditorResolved => {
+                "No external editor found; set editor_command, EDITOR, or VISUAL"
+            }
+            EditSelectionResult::NoEntrySelected => "No entry selected",
+            EditSelectionResult::SelectedEntryIsDirectory => "Directory cannot be edited",
+        });
     }
 
     pub(crate) fn open_selected_file_in_editor_with_resolver(
         &mut self,
-        mut resolve_external_editor: impl FnMut() -> Option<String>,
+        target: EditorTarget,
+        resolve_external_editor: impl FnOnce() -> Option<String>,
     ) -> EditSelectionResult {
         let Some((path, is_dir)) = self
             .selected_non_parent_entry()
@@ -546,12 +572,17 @@ impl AppState {
         }
 
         if let Some(editor_command) = resolve_external_editor() {
-            self.pending_external_edit_requests
-                .push(ExternalEditRequest {
-                    editor_command,
-                    path,
-                    cwd: self.active_panel().cwd.clone(),
-                });
+            let request = ExternalEditRequest {
+                editor_command,
+                path,
+                cwd: self.active_panel().cwd.clone(),
+            };
+            match target {
+                EditorTarget::Foreground => self.pending_external_edit_requests.push(request),
+                EditorTarget::OtherPane => {
+                    self.launch_in_pane(self.active_panel.other(), TerminalLaunch::Editor(request))
+                }
+            }
             return EditSelectionResult::OpenedExternal;
         }
 
@@ -721,7 +752,9 @@ impl AppState {
     pub fn key_context(&self) -> KeyContext {
         match self.top_route() {
             Route::FileManager => {
-                if self.xmap_pending {
+                if self.focused_terminal().is_some() {
+                    KeyContext::Terminal
+                } else if self.xmap_pending {
                     KeyContext::FileManagerXMap
                 } else {
                     KeyContext::FileManager

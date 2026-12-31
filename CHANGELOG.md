@@ -7,6 +7,40 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Breaking changes
+
+- In `rc_core`, terminal panes add variants to `PanelViewMode`, `PanelCommand`,
+  `AppCommand`, `KeyContext`, and `KeyCommand`. Update exhaustive matches on
+  these enums and upgrade `rc_core` and `rc_ui` together.
+
+### Added
+
+- On Unix, open an independent terminal from either side menu or use
+  `Ctrl+X b` for the other panel. Press `Ctrl+]` to return to files and
+  `Tab` to focus the running program again. Each pane keeps its session
+  running when hidden. Quitting prompts you to stop all panes, including
+  hidden ones. `Ctrl+O` still opens the separate full-screen shell.
+- **File → Edit in other pane** opens the selected local file in a terminal
+  editor beside the file listing. F4 keeps its existing behavior.
+- **Command → Run in pane** (`Ctrl+X w`) starts an interactive program
+  in the active directory and displays it in the other panel.
+
+### Fixed
+
+- Clicking a scrolled menu now selects the visible command. On short
+  terminals, clicking **Quick cd** could previously trigger **Delete**.
+- Closing a terminal or finishing a file operation while **External panelize**
+  is running now refreshes file metadata after the command finishes, without
+  running the command twice.
+- FTP and FTPS links work again with macOS versions of `curl` that reject
+  the optional `--ftp-pasv` flag.
+
+### Security
+
+- Update `zbus` to 6.11.1 on Linux and require at least 6.10.0 to address
+  [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html)
+  and [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740.html).
+
 ## [0.4.1] - 2026-12-16
 
 ### Changed

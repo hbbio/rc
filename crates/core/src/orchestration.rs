@@ -665,7 +665,7 @@ impl AppState {
             Ok(true) => {
                 // The target panel already queued its new listing. Refresh the other panel so a
                 // sibling view of the parent directory also observes the new entry.
-                self.queue_panel_refresh(panel.other());
+                self.refresh_panel_after_change(panel.other());
                 format!(
                     "Created {path_label} and entered it in the {} panel",
                     panel.label()

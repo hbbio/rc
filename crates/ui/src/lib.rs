@@ -27,7 +27,7 @@ use rc_core::{
     FindNameMode, FindResultsState, FindResultsStatus, HelpSpan, HelpState, JobRecord, JobStatus,
     MenuState, NavigationMotion, NavigationTarget, PairInputField, PanelCommand,
     PanelListingFormat, PanelState, PanelViewMode, QuickCdSearchStatus, QuickViewState, Route,
-    SelectionSizeState, SettingsScreenState, TreeLoadState, TreeState, ViewerState,
+    SelectionSizeState, SettingsScreenState, TerminalId, TreeLoadState, TreeState, ViewerState,
     sanitize_display_field, terminal_width, top_menus,
 };
 use std::path::Path;
@@ -80,6 +80,15 @@ struct CachedViewerHighlight {
 }
 
 pub fn render(frame: &mut Frame, state: &AppState) {
+    render_with_terminals(frame, state, |_, _, _, _| {});
+}
+
+/// Draw session contents inside their panel borders, beneath modal overlays.
+pub fn render_with_terminals(
+    frame: &mut Frame,
+    state: &AppState,
+    mut draw_terminal: impl FnMut(&mut Frame, TerminalId, Rect, bool),
+) {
     let skin = current_skin();
     let job_counts = state.jobs_status_counts();
     let root = root_areas(frame.area(), state);
@@ -95,38 +104,15 @@ pub fn render(frame: &mut Frame, state: &AppState) {
     if let Some(viewer) = state.active_viewer() {
         render_viewer(frame, root[1], viewer, skin.as_ref(), state);
     } else {
+        let mut draw = |area, panel| {
+            render_panel(frame, area, panel, skin.as_ref(), state, &mut draw_terminal);
+        };
         if uses_single_panel_layout(state) {
-            let panel = state.active_panel;
-            render_panel(
-                frame,
-                root[1],
-                panel,
-                &state.panels[panel.index()],
-                true,
-                skin.as_ref(),
-                state,
-            );
+            draw(root[1], state.active_panel);
         } else {
-            let panel_areas = dual_panel_areas(root[1]);
-
-            render_panel(
-                frame,
-                panel_areas[0],
-                ActivePanel::Left,
-                &state.panels[0],
-                state.active_panel == ActivePanel::Left,
-                skin.as_ref(),
-                state,
-            );
-            render_panel(
-                frame,
-                panel_areas[1],
-                ActivePanel::Right,
-                &state.panels[1],
-                state.active_panel == ActivePanel::Right,
-                skin.as_ref(),
-                state,
-            );
+            let [left, right] = dual_panel_areas(root[1]);
+            draw(left, ActivePanel::Left);
+            draw(right, ActivePanel::Right);
         }
     }
 
@@ -497,6 +483,13 @@ fn uses_single_panel_layout(state: &AppState) -> bool {
             .any(|panel| state.panel_listing_format(panel) == PanelListingFormat::Long)
 }
 
+/// Terminal panes always share the screen with a listing, even in Long mode.
+/// Use this rectangle for PTY sizes and mouse hit testing as well as drawing.
+pub fn terminal_body(viewport: Rect, state: &AppState, panel: ActivePanel) -> Rect {
+    let area = dual_panel_areas(root_areas(viewport, state)[1])[panel.index()];
+    Block::bordered().inner(area)
+}
+
 fn dual_panel_areas(area: Rect) -> [Rect; 2] {
     let areas = Layout::default()
         .direction(Direction::Horizontal)
@@ -528,6 +521,20 @@ fn render_menu_bar(frame: &mut Frame, area: Rect, skin: &UiSkin, active_menu: Op
 fn render_button_bar(frame: &mut Frame, area: Rect, skin: &UiSkin, state: &AppState) {
     let hotkey_style = skin.style("buttonbar", "hotkey");
     let button_style = skin.style("buttonbar", "button");
+    if state.focused_terminal().is_some() {
+        let key = state
+            .keybinding_primary_label(KeyContext::Terminal, AppCommand::SwitchPanel)
+            .unwrap_or("Ctrl-]");
+        let hint = Line::from(vec![
+            Span::raw(" "),
+            Span::styled(key, hotkey_style),
+            Span::raw("  Return to files     "),
+            Span::styled("Shift-PgUp/PgDn", hotkey_style),
+            Span::raw("  Scroll terminal"),
+        ]);
+        frame.render_widget(Paragraph::new(hint).style(button_style), area);
+        return;
+    }
     if matches!(state.top_route(), Route::CommandLine(_)) {
         render_command_line_button_bar(frame, area, hotkey_style, button_style, state);
         return;
@@ -884,8 +891,14 @@ enum TitlePosition {
 
 // Block titles size their rectangle with Line::width(), which misses the cell
 // Ratatui paints for halfwidth sound marks. Write directly over the styled border.
-fn render_border_title(frame: &mut Frame, area: Rect, position: TitlePosition, text: &str) {
-    if area.height == 0 || area.width <= 2 || text.is_empty() {
+fn render_border_title<'a>(
+    frame: &mut Frame,
+    area: Rect,
+    position: TitlePosition,
+    title: impl Into<Span<'a>>,
+) {
+    let title = title.into();
+    if area.height == 0 || area.width <= 2 || title.content.is_empty() {
         return;
     }
     let width = area.width - 2;
@@ -893,16 +906,15 @@ fn render_border_title(frame: &mut Frame, area: Rect, position: TitlePosition, t
     let (x, y) = match position {
         TitlePosition::TopLeft => (left, area.y),
         TitlePosition::TopRight => {
-            let cells = terminal_width(text).min(usize::from(width)) as u16;
+            let cells = terminal_width(&title.content).min(usize::from(width)) as u16;
             (area.right() - 1 - cells, area.y)
         }
         TitlePosition::BottomLeft if area.height > 1 => (left, area.bottom() - 1),
         TitlePosition::BottomLeft => return,
     };
-    let available = usize::from(area.right() - 1 - x);
     frame
         .buffer_mut()
-        .set_stringn(x, y, text, available, Style::default());
+        .set_span(x, y, &title, area.right() - 1 - x);
 }
 
 fn render_panel_topline_titles(frame: &mut Frame, area: Rect, titles: PanelToplineTitles) {
@@ -947,16 +959,52 @@ fn sanitize_single_line(text: &str) -> String {
         .collect()
 }
 
+fn panel_block(skin: &UiSkin) -> Block<'static> {
+    let base = skin.style("core", "_default_");
+    Block::bordered()
+        .border_set(skin.panel_border_set())
+        .border_style(base)
+        .style(base)
+}
+
 fn render_panel(
     frame: &mut Frame,
     area: Rect,
     panel_id: ActivePanel,
-    panel: &PanelState,
-    active: bool,
     skin: &UiSkin,
     app: &AppState,
+    draw_terminal: &mut impl FnMut(&mut Frame, TerminalId, Rect, bool),
 ) {
     match app.panel_view_mode(panel_id) {
+        PanelViewMode::Terminal(id) => {
+            let focused = app.focused_terminal() == Some(id);
+            let (context, fallback, target) = if focused {
+                (KeyContext::Terminal, "Ctrl-]", "files")
+            } else {
+                (KeyContext::FileManager, "Tab", "focus")
+            };
+            let key = app
+                .keybinding_primary_label(context, AppCommand::SwitchPanel)
+                .unwrap_or(fallback);
+            let title = app.terminal_title(panel_id).unwrap_or("Terminal");
+            let block = panel_block(skin);
+            let inner = block.inner(area);
+            frame.render_widget(block, area);
+            let width = usize::from(area.width.saturating_sub(2));
+            let mut title = Span::raw(fit_single_line(format!(" {title} "), width));
+            if focused {
+                title = title.style(Modifier::BOLD);
+            }
+            render_border_title(frame, area, TitlePosition::TopLeft, title);
+            render_border_title(
+                frame,
+                area,
+                TitlePosition::BottomLeft,
+                fit_single_line(format!(" {key} {target} "), width),
+            );
+            draw_terminal(frame, id, inner, focused);
+            return;
+        }
         PanelViewMode::Info => {
             render_info_panel(frame, area, panel_id, skin, app);
             return;
@@ -968,12 +1016,10 @@ fn render_panel(
         PanelViewMode::Listing => {}
     }
 
+    let panel = &app.panels[panel_id.index()];
+    let active = app.active_panel == panel_id && app.focused_terminal().is_none();
     let format = panel_display_format(app, panel_id);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_set(skin.panel_border_set())
-        .border_style(skin.style("core", "_default_"))
-        .style(skin.style("core", "_default_"));
+    let block = panel_block(skin);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     render_panel_topline_titles(frame, area, panel_topline_titles(panel, format));
@@ -1443,11 +1489,7 @@ fn render_info_panel(
     let source_id = panel_id.other();
     let source = &app.panels[source_id.index()];
     let title = format!("Info | {} panel selection", source_id.label());
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_set(skin.panel_border_set())
-        .border_style(skin.style("core", "_default_"))
-        .style(skin.style("core", "_default_"));
+    let block = panel_block(skin);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let title = fit_single_line(title, usize::from(area.width.saturating_sub(2)));
@@ -1521,11 +1563,7 @@ fn render_quick_view_panel(
     if surface_style.fg.is_none() && surface_style.bg.is_none() {
         surface_style = viewer_theme_surface_style().unwrap_or_default();
     }
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_set(skin.panel_border_set())
-        .border_style(skin.style("core", "_default_"))
-        .style(surface_style);
+    let block = panel_block(skin).style(surface_style);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let title = fit_single_line(title, usize::from(area.width.saturating_sub(2)));
@@ -2010,6 +2048,7 @@ fn render_dialog(
             frame.render_widget(
                 Paragraph::new(confirm.message.as_str())
                     .style(skin.style("dialog", "_default_"))
+                    .wrap(Wrap { trim: false })
                     .alignment(Alignment::Center),
                 layout[0],
             );
@@ -2057,8 +2096,18 @@ fn render_dialog(
                 layout[0],
             );
 
+            // Single-line inputs edit at the end. Keep the trailing argument
+            // visible when a command outgrows the field, including wide text.
+            let width = usize::from(layout[1].width.saturating_sub(2));
+            let columns = terminal_width(&input.value);
+            let value = if columns > width && width > 0 {
+                let tail = display_column_slice(&input.value, columns - width + 1, width - 1);
+                format!("…{tail}")
+            } else {
+                input.value.clone()
+            };
             frame.render_widget(
-                Paragraph::new(input.value.as_str()).block(
+                Paragraph::new(value).block(
                     Block::default()
                         .borders(Borders::ALL)
                         .border_set(skin.panel_border_set())
@@ -2826,22 +2875,12 @@ fn render_hotlist_screen(frame: &mut Frame, app: &AppState, skin: &UiSkin) {
 }
 
 fn render_menu_overlay(frame: &mut Frame, state: &AppState, menu: &MenuState, skin: &UiSkin) {
-    let area = frame.area();
-    if area.height <= 2 {
+    let layout = state.menu_popup_layout(menu, frame_area(frame));
+    let popup = terminal_rect(layout.outer);
+    if popup.width == 0 || popup.height < 2 {
         return;
     }
 
-    let popup_x = menu.popup_origin_x().min(area.width.saturating_sub(1));
-    let popup_y = 1u16;
-    let popup_width = state
-        .menu_popup_width(menu)
-        .min(area.width.saturating_sub(popup_x));
-    let popup_height = menu.popup_height().min(area.height.saturating_sub(popup_y));
-    if popup_width == 0 || popup_height == 0 {
-        return;
-    }
-
-    let popup = Rect::new(popup_x, popup_y, popup_width, popup_height);
     frame.render_widget(Clear, popup);
 
     let block = Block::default()
@@ -2849,7 +2888,7 @@ fn render_menu_overlay(frame: &mut Frame, state: &AppState, menu: &MenuState, sk
         .border_set(skin.dialog_border_set())
         .border_style(skin.style("menu", "_default_"))
         .style(skin.style("menu", "_default_"));
-    let inner = block.inner(popup);
+    let inner = terminal_rect(layout.list);
     frame.render_widget(block, popup);
 
     // Reserve one column for the list highlight symbol.
@@ -2857,6 +2896,8 @@ fn render_menu_overlay(frame: &mut Frame, state: &AppState, menu: &MenuState, sk
     let items: Vec<ListItem<'_>> = menu
         .active_entries()
         .iter()
+        .skip(layout.first_entry)
+        .take(usize::from(inner.height))
         .map(|entry| {
             if !entry.selectable && entry.label.is_empty() {
                 let line = "-".repeat(content_width.max(1));
@@ -2893,7 +2934,7 @@ fn render_menu_overlay(frame: &mut Frame, state: &AppState, menu: &MenuState, sk
         .highlight_symbol(" ");
     let mut state = ListState::default();
     if !menu.active_entries().is_empty() {
-        state.select(Some(menu.selected_entry));
+        state.select(Some(menu.selected_entry - layout.first_entry));
     }
     frame.render_stateful_widget(list, inner, &mut state);
 }
@@ -3504,6 +3545,18 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn run_in_pane_shows_the_end_of_a_long_command() {
+        let mut app = AppState::new(env::current_dir().unwrap()).unwrap();
+        app.apply(AppCommand::RunInPane).unwrap();
+        app.paste_run_in_pane(&format!("tool {} --last", "界".repeat(35)));
+        let rendered = render_to_text(&app, 90, 24);
+        assert!(rendered.contains("Run in right pane"));
+        assert!(rendered.contains('…'));
+        assert!(rendered.contains("--last"));
+    }
+
+    #[test]
     fn render_draws_pair_input_fields_and_values() {
         let backend = TestBackend::new(100, 30);
         let mut terminal = Terminal::new(backend).expect("test backend should initialize");
@@ -3987,6 +4040,84 @@ mod tests {
             tagged.patch(skin.style("core", "markselect"))
         );
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn quit_warning_includes_hidden_terminal_panes_on_narrow_screens() {
+        let mut app = AppState::new(env::current_dir().unwrap()).unwrap();
+        app.terminal_started(ActivePanel::Right, "Shell").unwrap();
+        app.apply(AppCommand::Panel(
+            ActivePanel::Right,
+            PanelCommand::SetView(PanelViewMode::Listing),
+        ))
+        .unwrap();
+        app.apply(AppCommand::Quit).unwrap();
+
+        for width in [80, 40] {
+            let frame = render_to_text(&app, width, 24);
+            assert!(frame.contains("terminal panes"), "{frame}");
+            assert!(frame.contains("hidden ones?"), "{frame}");
+            assert!(frame.contains("[ Cancel ]"), "{frame}");
+        }
+    }
+
+    #[test]
+    fn terminal_frame_matches_listing_colors_across_skins_and_focus_changes() {
+        let mut app = AppState::new(env::current_dir().unwrap()).unwrap();
+        app.terminal_started(ActivePanel::Right, "Shell").unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(80, 9)).unwrap();
+        let [left, right] = dual_panel_areas(Rect::new(0, 0, 80, 8));
+        let body = Block::bordered().inner(right);
+        for &(name, source) in bundled_skins::BUNDLED_SKINS {
+            let skin = UiSkin::from_ini(name, source).unwrap();
+            app.focus_terminal();
+            for focused in [true, false] {
+                terminal
+                    .draw(|frame| {
+                        for (area, panel) in
+                            [(left, ActivePanel::Left), (right, ActivePanel::Right)]
+                        {
+                            render_panel(frame, area, panel, &skin, &app, &mut |_, _, _, _| {});
+                        }
+                        render_button_bar(frame, Rect::new(0, 8, 80, 1), &skin, &app);
+                    })
+                    .unwrap();
+                let buffer = terminal.backend().buffer();
+                let listing = &buffer[(left.x, left.y)];
+                for pos in right.positions().filter(|&pos| !body.contains(pos)) {
+                    let cell = &buffer[pos];
+                    assert_eq!(
+                        (cell.fg, cell.bg),
+                        (listing.fg, listing.bg),
+                        "{name} at {pos:?}, focused={focused}"
+                    );
+                }
+                let title = &buffer[(right.x + 2, right.y)];
+                assert_eq!(title.symbol(), "S");
+                assert_eq!(
+                    title.modifier.contains(Modifier::BOLD),
+                    focused || listing.modifier.contains(Modifier::BOLD),
+                    "{name}"
+                );
+                if focused {
+                    let button = skin.style("buttonbar", "button");
+                    let key = button.patch(skin.style("buttonbar", "hotkey"));
+                    for (label, style) in [
+                        ("Ctrl-]  Return", key),
+                        ("Shift-PgUp", key),
+                        ("Return", button),
+                    ] {
+                        let cell = first_cell_for_text(buffer, label).unwrap();
+                        assert_eq!(
+                            cell.style(),
+                            Cell::default().set_style(style).style(),
+                            "{name}: {label}"
+                        );
+                    }
+                }
+                app.focus_listing();
+            }
+        }
     }
 
     #[test]

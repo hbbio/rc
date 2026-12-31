@@ -92,6 +92,60 @@ fn automatic_refresh_does_not_execute_panelize_commands() {
 }
 
 #[test]
+fn directory_changes_during_panelize_refresh_metadata_without_restarting_the_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut app = AppState::new(root.to_owned()).unwrap();
+    app.start_panelize_command(String::from("echo item"));
+    let id = app.panel_refresh_job_id(ActivePanel::Left).unwrap();
+    let pending = app.take_pending_worker_commands();
+    let [WorkerCommand::Run(job)] = pending.as_slice() else {
+        panic!("expected a single panelize job");
+    };
+    let JobRequest::RefreshPanel {
+        panel,
+        cwd,
+        source,
+        sort_mode,
+        filter,
+        request_id,
+        ..
+    } = &job.request
+    else {
+        panic!("expected a panel refresh");
+    };
+
+    // The worker has already read the old metadata when the terminal exits.
+    let item = FileEntry {
+        path: root.join("item"),
+        ..file_entry("item")
+    };
+    fs::write(&item.path, "changed").unwrap();
+    app.refresh_panels_in_directory(root);
+    assert_eq!(app.panel_refresh_job_id(*panel), Some(id));
+    assert!(app.panel_refresh_job_id(ActivePanel::Right).is_some());
+    app.refresh_panels();
+    assert_eq!(app.panel_refresh_job_id(*panel), Some(id));
+
+    app.handle_background_event(BackgroundEvent::PanelRefreshed {
+        panel: *panel,
+        cwd: cwd.clone(),
+        source: source.clone(),
+        sort_mode: *sort_mode,
+        filter: filter.clone(),
+        request_id: *request_id,
+        disk_usage: None,
+        result: Ok(PanelRefreshResult {
+            panelized_entries: Some(vec![item.clone()].into()),
+            ..panel_refresh_result(vec![item])
+        }),
+    });
+    drain_background(&mut app);
+    assert_eq!(app.active_panel().entries[0].size, 7);
+    assert_eq!(app.active_panel().panelize_command(), Some("echo item"));
+}
+
+#[test]
 fn automatic_tree_refresh_waits_for_an_active_scan_then_rescans_the_affected_subtree() {
     let root = env::temp_dir().join(format!(
         "rc-auto-tree-{}",

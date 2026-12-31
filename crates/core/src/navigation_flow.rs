@@ -116,6 +116,9 @@ impl AppState {
                 }
             }
             AppCommand::RestorePanelizedResults => self.restore_panelized_results(),
+            AppCommand::EditInOtherPane => {
+                self.open_selected_file_in_editor(EditorTarget::OtherPane)
+            }
             AppCommand::OpenEntry | AppCommand::ViewEntry | AppCommand::EditEntry => {
                 let action = match command {
                     AppCommand::OpenEntry => extension_rules::ExtensionAction::Open,

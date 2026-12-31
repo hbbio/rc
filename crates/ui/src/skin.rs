@@ -124,7 +124,7 @@ impl UiSkin {
         }
     }
 
-    fn from_ini(name: &str, source: &str) -> Result<Self, String> {
+    pub(super) fn from_ini(name: &str, source: &str) -> Result<Self, String> {
         let sections = parse_ini(source);
         let aliases = sections.get("aliases").cloned().unwrap_or_default();
         let styles = parse_styles(&sections, &aliases);

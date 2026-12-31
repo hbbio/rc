@@ -7,6 +7,7 @@ pub(crate) struct PanelRefreshWorkflow {
     partial_entry_count: [usize; 2],
     selection_targets: [Option<PathBuf>; 2],
     automatic: [bool; 2],
+    deferred_metadata: [bool; 2],
     next_request_id: u64,
 }
 
@@ -61,6 +62,7 @@ impl Default for PanelRefreshWorkflow {
             partial_entry_count: [0; 2],
             selection_targets: [None, None],
             automatic: [false; 2],
+            deferred_metadata: [false; 2],
             next_request_id: 1,
         }
     }
@@ -75,6 +77,7 @@ impl PanelRefreshWorkflow {
         self.partial_entry_count[panel_index] = 0;
         self.selection_targets[panel_index] = selection_target;
         self.automatic[panel_index] = false;
+        self.deferred_metadata[panel_index] = false;
         request_id
     }
 
@@ -118,6 +121,7 @@ impl PanelRefreshWorkflow {
         self.partial_entry_count[panel_index] = 0;
         self.selection_targets[panel_index] = None;
         self.automatic[panel_index] = false;
+        self.deferred_metadata[panel_index] = false;
     }
 
     fn selection_target(&self, panel: ActivePanel) -> Option<PathBuf> {
@@ -246,6 +250,18 @@ impl AppState {
         self.queue_panel_refresh(panel);
         self.panel_refresh.automatic[panel.index()] = true;
         true
+    }
+
+    pub(crate) fn refresh_panel_after_change(&mut self, panel: ActivePanel) {
+        let state = &self.panels[panel.index()];
+        if state.panelize_command().is_some() && state.panelized_entries.is_none() && state.loading
+        {
+            // Restarting an external command can repeat side effects. Wait for
+            // its complete path list, then read metadata from those paths once.
+            self.panel_refresh.deferred_metadata[panel.index()] = true;
+            return;
+        }
+        self.queue_panel_refresh(panel);
     }
 
     pub(crate) fn queue_panel_refresh(&mut self, panel: ActivePanel) {
@@ -699,6 +715,9 @@ impl AppState {
         } else {
             self.commit_panel_refresh_revert(panel);
         }
+        let refresh_metadata = self.panel_refresh.deferred_metadata[panel.index()]
+            && !refresh_failed
+            && self.panels[panel.index()].panelized_entries.is_some();
         self.panel_refresh_clear_panel(panel);
         if clear_focus_target {
             self.panel_refresh_post.clear_focus_target_for_panel(panel);
@@ -710,6 +729,9 @@ impl AppState {
         }
         self.sync_quick_view_from(panel, true);
         self.sync_selection_size(panel, true);
+        if refresh_metadata {
+            self.queue_panel_refresh(panel);
+        }
     }
 
     #[cfg(test)]

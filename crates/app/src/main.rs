@@ -38,6 +38,10 @@ mod filesystem_watch;
 mod runtime;
 #[cfg(unix)]
 mod subshell;
+#[cfg(unix)]
+mod terminal;
+#[cfg(unix)]
+mod terminal_panes;
 mod viewer_watch;
 
 use runtime::RuntimeBridge;
@@ -646,6 +650,8 @@ fn run_event_loop(
     let mut viewer_watch = viewer_watch::ViewerWatch::default();
     #[cfg(unix)]
     let mut shell = subshell::ShellController::default();
+    #[cfg(unix)]
+    let mut terminals = terminal_panes::TerminalPanes::default();
 
     loop {
         runtime.drain_events(state);
@@ -661,6 +667,7 @@ fn run_event_loop(
         #[cfg(unix)]
         {
             let size = terminal.size().context("failed to read terminal size")?;
+            terminals.update(state, size.into());
             for request in shell.update(state, size.width, size.height) {
                 let result = run_foreground_shell_request(terminal, &request)
                     .map(exit_status_number)
@@ -684,6 +691,9 @@ fn run_event_loop(
                     shell.render(frame);
                     return;
                 }
+                #[cfg(unix)]
+                terminals.render(frame, state);
+                #[cfg(not(unix))]
                 rc_ui::render(frame, state);
             })
             .context("failed to draw frame")?;
@@ -693,7 +703,7 @@ fn run_event_loop(
             .deferred_work_delay()
             .map_or(timeout, |delay| timeout.min(delay));
         #[cfg(unix)]
-        let timeout = if shell.active() {
+        let timeout = if shell.active() || state.has_terminals() {
             timeout.min(Duration::from_millis(20))
         } else {
             timeout
@@ -738,6 +748,15 @@ fn run_event_loop(
                 }
                 continue;
             }
+            #[cfg(unix)]
+            let Some(input_event) = terminals.input(input_event, state, keymap, viewport.into())
+            else {
+                mouse_click_tracker.clear();
+                if last_tick.elapsed() >= tick_rate {
+                    last_tick = Instant::now();
+                }
+                continue;
+            };
             match input_event {
                 Event::Key(key_event)
                     if key_event.kind == KeyEventKind::Press
@@ -775,7 +794,8 @@ fn run_event_loop(
                     state.clear_xmap();
                     state.handle_command_line_input(CommandLineInput::Paste(payload))?;
                 }
-                // Outside command-line mode paste is intentionally discarded as one event.
+                // The program prompt accepts text only, never a pasted Enter.
+                Event::Paste(payload) => state.paste_run_in_pane(&payload),
                 _ => {}
             }
         }
@@ -1033,14 +1053,20 @@ fn dispatch_pending_external_edit_requests(
     state: &mut AppState,
 ) {
     for request in state.take_pending_external_edit_requests() {
-        if let Err(error) = run_external_editor_request(terminal, &request) {
+        let result = run_external_editor_request(terminal, &request);
+        finish_editor(state, &request, result.is_ok());
+        if let Err(error) = result {
             state.set_status(format!("Editor launch failed: {error}"));
-        } else {
-            state.record_edited_file(&request);
         }
-        state.reload_file_highlights();
-        state.reload_extension_rules();
     }
+}
+
+fn finish_editor(state: &mut AppState, request: &ExternalEditRequest, success: bool) {
+    if success {
+        state.record_edited_file(request);
+    }
+    state.reload_file_highlights();
+    state.reload_extension_rules();
 }
 
 fn dispatch_pending_external_execute_requests(

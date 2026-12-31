@@ -63,6 +63,7 @@ Related topics: [File manager](file-manager), [Viewer](viewer), [Jobs](jobs).",
   {{fm_hotlist_add}} add current directory to hotlist\n\
   {{fm_external_panelize}} open external panelize\n\
   {{fm_external_panelize_menu}} -> Command -> External panelize\n\
+  {{fm_panel_terminal}} open or resume the other panel's terminal (Unix)\n\
   {{fm_panel_info}} show info in the passive panel\n\
   {{fm_panel_quick_view}} quick-view the selection in the passive panel\n\
   {{fm_cycle_listing}} cycle Full/Brief/Long/User listing formats\n\
@@ -146,6 +147,18 @@ Views:\n\
   Quick view loads the other panel's selection asynchronously.\n\
   Info tracks metadata and filesystem data for the other selection.\n\
   {{fm_panel_quick_view}} and {{fm_panel_info}} target the passive panel.\n\
+\n\
+Terminal panes (Unix):\n\
+  Left or Right -> Terminal starts a shell in that panel's local directory.\n\
+  {{fm_panel_terminal}} opens the other terminal. Each shell keeps its own directory.\n\
+  {{terminal_files}} returns to files. Use {{fm_switch_panel}} or click to focus the terminal.\n\
+  File -> Edit in other pane runs your terminal editor beside the listing.\n\
+  {{fm_run_in_pane}} or Command -> Run in pane starts a program in the active\n\
+  directory and displays it opposite. Quote arguments that contain spaces.\n\
+  Use sh -c '...' for shell expansion and pipelines.\n\
+  File listing hides a session. Terminal resumes it, even after a panel swap.\n\
+  Exit the program to restore the listing, or use Close terminal to stop it.\n\
+  Ctrl-O from the file manager still opens the separate full-screen shell.\n\
 \n\
 Listing:\n\
   Full, Brief, Long, and User formats are independent and persisted per panel.\n\
@@ -695,6 +708,9 @@ fn default_replacements() -> HashMap<&'static str, String> {
         ("fm_hotlist", String::from("Alt-H")),
         ("fm_hotlist_add", String::from("Ctrl-X H")),
         ("fm_panel_info", String::from("Ctrl-X i")),
+        ("fm_run_in_pane", String::from("Ctrl-X w")),
+        ("fm_panel_terminal", String::from("Ctrl-X b")),
+        ("terminal_files", String::from("Ctrl-]")),
         ("fm_panel_quick_view", String::from("Ctrl-X q")),
         ("fm_cycle_listing", String::from("Alt-Shift-T")),
         ("fm_open_menu", String::from("F9")),

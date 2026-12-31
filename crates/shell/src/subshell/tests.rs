@@ -1,6 +1,11 @@
 use super::*;
+use nix::unistd::Pid;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
+use std::thread;
+use std::time::{Duration, Instant};
+
+const IO_TICK: Duration = Duration::from_millis(5);
 
 #[test]
 fn prompt_protocol_is_fragment_safe_native_and_preserves_unrelated_output() {

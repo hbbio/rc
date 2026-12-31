@@ -557,15 +557,7 @@ impl AppState {
                 }
             }
             ExtensionAction::Edit => {
-                let status = match self.open_selected_file_in_editor() {
-                    EditSelectionResult::OpenedExternal => "Opening external editor...",
-                    EditSelectionResult::NoEditorResolved => {
-                        "No external editor found; set editor_command, EDITOR, or VISUAL"
-                    }
-                    EditSelectionResult::NoEntrySelected => "No entry selected",
-                    EditSelectionResult::SelectedEntryIsDirectory => "Directory cannot be edited",
-                };
-                self.set_status(status);
+                self.open_selected_file_in_editor(EditorTarget::Foreground);
             }
         }
     }

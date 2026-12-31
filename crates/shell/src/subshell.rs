@@ -5,25 +5,19 @@
 //! caller to retain its existing foreground execution path.
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
-use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
 
-use nix::fcntl::{FcntlArg, OFlag, fcntl};
-use nix::sys::signal::{Signal, killpg};
+use nix::fcntl::OFlag;
 use nix::sys::stat::Mode;
-use nix::unistd::{Pid, mkfifo};
-use portable_pty::{Child, MasterPty, PtySize, native_pty_system};
+use nix::unistd::mkfifo;
 
+use crate::pty::{PtyEvent, PtyProcess};
 use crate::{ResolvedShell, ShellDialect};
 
 mod integration;
 
-const IO_TICK: Duration = Duration::from_millis(5);
 const INPUT_LIMIT: usize = 64 * 1024;
 const PROTOCOL_LIMIT: usize = 16 * 1024;
 
@@ -77,13 +71,8 @@ impl Default for SubshellOptions {
 }
 
 pub struct PersistentShell {
-    master: Option<Box<dyn MasterPty + Send>>,
-    child: Box<dyn Child + Send + Sync>,
-    input: mpsc::SyncSender<Vec<u8>>,
-    events: mpsc::Receiver<TransportEvent>,
-    stopped: Arc<AtomicBool>,
-    reader: Option<JoinHandle<()>>,
-    writer: Option<JoinHandle<()>>,
+    process: PtyProcess,
+    decoder: PromptDecoder,
     files: tempfile::TempDir,
     control: File,
     command_files: BTreeMap<u64, tempfile::NamedTempFile>,
@@ -98,8 +87,6 @@ pub struct PersistentShell {
     prompt: Option<ShellPrompt>,
     at_prompt: bool,
     incomplete_input: bool,
-    exit_observed: Option<(i32, Instant)>,
-    exited: bool,
 }
 
 impl PersistentShell {
@@ -129,35 +116,10 @@ impl PersistentShell {
             &nonce,
             options.read_startup_files,
         )?;
-        let pair = native_pty_system()
-            .openpty(size(options.rows, options.columns))
-            .map_err(pty_error)?;
-        let fd = pair
-            .master
-            .as_raw_fd()
-            .ok_or_else(|| io::Error::other("PTY does not expose a Unix descriptor"))?;
-        let flags = OFlag::from_bits_truncate(fcntl(fd, FcntlArg::F_GETFL)?);
-        fcntl(fd, FcntlArg::F_SETFL(flags | OFlag::O_NONBLOCK))?;
-        let reader = pair.master.try_clone_reader().map_err(pty_error)?;
-        let writer = pair.master.take_writer().map_err(pty_error)?;
-        let child = pair.slave.spawn_command(command).map_err(pty_error)?;
-        drop(pair.slave);
-        let stopped = Arc::new(AtomicBool::new(false));
-        let (events_tx, events) = mpsc::sync_channel(128);
-        let (input, input_rx) = mpsc::sync_channel(32);
-        let reader_stop = Arc::clone(&stopped);
-        let reader_events = events_tx.clone();
-        let reader = thread::spawn(move || read_output(reader, &nonce, reader_events, reader_stop));
-        let writer_stop = Arc::clone(&stopped);
-        let writer = thread::spawn(move || write_input(writer, input_rx, events_tx, writer_stop));
+        let process = PtyProcess::spawn_command(command, options.rows, options.columns)?;
         Ok(Self {
-            master: Some(pair.master),
-            child,
-            input,
-            events,
-            stopped,
-            reader: Some(reader),
-            writer: Some(writer),
+            process,
+            decoder: PromptDecoder::new(&nonce),
             files,
             control,
             command_files: BTreeMap::new(),
@@ -172,23 +134,14 @@ impl PersistentShell {
             prompt: None,
             at_prompt: false,
             incomplete_input: false,
-            exit_observed: None,
-            exited: false,
         })
     }
 
     pub fn at_prompt(&self) -> bool {
         self.at_prompt
             && !self.incomplete_input
-            && !self.exited
-            && self.exit_observed.is_none()
-            && self.owns_terminal()
-    }
-
-    fn owns_terminal(&self) -> bool {
-        self.master.as_ref().is_some_and(|pty| {
-            pty.process_group_leader().map(|pid| pid as u32) == self.child.process_id()
-        })
+            && self.process.running()
+            && self.process.owns_terminal()
     }
 
     pub fn last_prompt(&self) -> Option<&ShellPrompt> {
@@ -196,13 +149,27 @@ impl PersistentShell {
     }
 
     pub fn process_id(&self) -> Option<u32> {
-        self.child.process_id()
+        self.process.process_id()
     }
 
     pub fn poll(&mut self) -> Vec<SubshellEvent> {
         let mut events = Vec::new();
-        // Bound each UI poll even when a child produces output continuously.
-        for event in self.events.try_iter().take(128) {
+        let mut decoded = Vec::new();
+        for event in self.process.poll() {
+            match event {
+                PtyEvent::Output(bytes) => decoded.extend(self.decoder.feed(&bytes)),
+                PtyEvent::Exited(status) => {
+                    if !self.decoder.pending.is_empty() {
+                        decoded.push(
+                            SubshellEvent::Output(std::mem::take(&mut self.decoder.pending)).into(),
+                        );
+                    }
+                    decoded.push(SubshellEvent::Exited(status).into());
+                }
+                PtyEvent::Error(error) => decoded.push(SubshellEvent::Error(error).into()),
+            }
+        }
+        for event in decoded {
             let mut event = match event {
                 TransportEvent::Event(event) => event,
                 TransportEvent::Started(id) => {
@@ -279,33 +246,11 @@ impl PersistentShell {
                 }
             }
         }
-        if !self.exited && self.exit_observed.is_none() {
-            match self.child.try_wait() {
-                Ok(Some(status)) => {
-                    self.at_prompt = false;
-                    self.exit_observed = Some((status.exit_code() as i32, Instant::now()));
-                }
-                Err(error) => events.push(SubshellEvent::Error(error.to_string())),
-                Ok(None) => {}
-            }
-        }
-        if !self.exited
-            && let Some((status, observed)) = self.exit_observed
-            && ((events.len() < 128 && self.reader.as_ref().is_none_or(JoinHandle::is_finished))
-                || observed.elapsed() >= Duration::from_millis(100))
-        {
-            self.exited = true;
-            events.push(SubshellEvent::Exited(status));
-        }
         events
     }
 
     pub fn resize(&self, rows: u16, columns: u16) -> io::Result<()> {
-        self.master
-            .as_ref()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "shell has closed"))?
-            .resize(size(rows, columns))
-            .map_err(pty_error)
+        self.process.resize(rows, columns)
     }
 
     /// Send terminal input. Conservatively block injection after partial input:
@@ -325,7 +270,7 @@ impl PersistentShell {
         if bytes == [3]
             && self.dialect == ShellDialect::Fish
             && self.at_prompt
-            && self.owns_terminal()
+            && self.process.owns_terminal()
         {
             // Sending VINTR would let the terminal flush the following escape
             // sequence. The binding itself implements explicit cancellation.
@@ -348,32 +293,7 @@ impl PersistentShell {
 
     /// Send terminal query replies without treating them as an edited command.
     pub fn write_response(&self, bytes: &[u8]) -> io::Result<()> {
-        if self.exited || self.exit_observed.is_some() {
-            return Err(io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "shell has exited",
-            ));
-        }
-        if bytes.len() > INPUT_LIMIT {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "shell input exceeds 64 KiB",
-            ));
-        }
-        if bytes.is_empty() {
-            return Ok(());
-        }
-        self.input
-            .try_send(bytes.to_vec())
-            .map_err(|error| match error {
-                mpsc::TrySendError::Full(_) => {
-                    io::Error::new(io::ErrorKind::WouldBlock, "shell input queue is full")
-                }
-                mpsc::TrySendError::Disconnected(_) => {
-                    io::Error::new(io::ErrorKind::BrokenPipe, "shell input closed")
-                }
-            })?;
-        Ok(())
+        self.process.write(bytes)
     }
 
     pub fn interrupt(&mut self) -> io::Result<()> {
@@ -452,159 +372,7 @@ impl PersistentShell {
     }
 
     pub fn shutdown(&mut self) {
-        if self.stopped.swap(true, Ordering::Relaxed) {
-            return;
-        }
-        let foreground = self
-            .master
-            .as_ref()
-            .and_then(|pty| pty.process_group_leader());
-        let leader = self
-            .child
-            .process_id()
-            .and_then(|pid| i32::try_from(pid).ok());
-        let mut reaped =
-            self.exit_observed.is_some() || matches!(self.child.try_wait(), Ok(Some(_)));
-        let was_running = !reaped;
-        if !reaped {
-            for group in [foreground, leader].into_iter().flatten() {
-                if group > 1 {
-                    let _ = killpg(Pid::from_raw(group), Signal::SIGHUP);
-                }
-            }
-        }
-        let deadline = Instant::now() + Duration::from_millis(100);
-        while !reaped && Instant::now() < deadline {
-            if matches!(self.child.try_wait(), Ok(Some(_))) {
-                reaped = true;
-                break;
-            }
-            thread::sleep(IO_TICK);
-        }
-        for group in [foreground, leader].into_iter().flatten() {
-            if was_running && group > 1 && (!reaped || Some(group) != leader) {
-                let _ = killpg(Pid::from_raw(group), Signal::SIGKILL);
-            }
-        }
-        if let Some(reader) = self.reader.take() {
-            let _ = reader.join();
-        }
-        if let Some(writer) = self.writer.take() {
-            let _ = writer.join();
-        }
-        // Close every master descriptor before reaping. On macOS a terminating
-        // child can remain inside terminal teardown while the master is open.
-        self.master.take();
-        if !reaped {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-        }
-        self.exited = true;
-        self.at_prompt = false;
-    }
-}
-
-impl Drop for PersistentShell {
-    fn drop(&mut self) {
-        self.shutdown();
-    }
-}
-
-fn size(rows: u16, columns: u16) -> PtySize {
-    PtySize {
-        rows: rows.max(1),
-        cols: columns.max(1),
-        pixel_width: 0,
-        pixel_height: 0,
-    }
-}
-
-fn pty_error(error: impl std::fmt::Display) -> io::Error {
-    io::Error::other(error.to_string())
-}
-
-fn send_event(
-    tx: &mpsc::SyncSender<TransportEvent>,
-    event: impl Into<TransportEvent>,
-    stopped: &AtomicBool,
-) -> bool {
-    let mut event = event.into();
-    while !stopped.load(Ordering::Relaxed) {
-        match tx.try_send(event) {
-            Ok(()) => return true,
-            Err(mpsc::TrySendError::Disconnected(_)) => return false,
-            Err(mpsc::TrySendError::Full(returned)) => {
-                event = returned;
-                thread::sleep(IO_TICK);
-            }
-        }
-    }
-    false
-}
-
-fn read_output(
-    mut reader: Box<dyn Read + Send>,
-    nonce: &str,
-    events: mpsc::SyncSender<TransportEvent>,
-    stopped: Arc<AtomicBool>,
-) {
-    let mut decoder = PromptDecoder::new(nonce);
-    let mut buffer = [0; 8192];
-    while !stopped.load(Ordering::Relaxed) {
-        match reader.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(length) => {
-                for event in decoder.feed(&buffer[..length]) {
-                    if !send_event(&events, event, &stopped) {
-                        return;
-                    }
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => thread::sleep(IO_TICK),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => {
-                send_event(&events, SubshellEvent::Error(error.to_string()), &stopped);
-                break;
-            }
-        }
-    }
-    if !decoder.pending.is_empty() {
-        send_event(&events, SubshellEvent::Output(decoder.pending), &stopped);
-    }
-}
-
-fn write_input(
-    mut writer: Box<dyn Write + Send>,
-    input: mpsc::Receiver<Vec<u8>>,
-    events: mpsc::SyncSender<TransportEvent>,
-    stopped: Arc<AtomicBool>,
-) {
-    while !stopped.load(Ordering::Relaxed) {
-        let bytes = match input.recv_timeout(IO_TICK) {
-            Ok(bytes) => bytes,
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-        };
-        let mut offset = 0;
-        while offset < bytes.len() && !stopped.load(Ordering::Relaxed) {
-            match writer.write(&bytes[offset..]) {
-                Ok(0) => {
-                    send_event(
-                        &events,
-                        SubshellEvent::Error("PTY input closed".into()),
-                        &stopped,
-                    );
-                    return;
-                }
-                Ok(length) => offset += length,
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => thread::sleep(IO_TICK),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => {
-                    send_event(&events, SubshellEvent::Error(error.to_string()), &stopped);
-                    return;
-                }
-            }
-        }
+        self.process.shutdown();
     }
 }
 

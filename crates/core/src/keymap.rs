@@ -5,6 +5,7 @@ use std::fmt;
 pub enum KeyContext {
     FileManager,
     FileManagerXMap,
+    Terminal,
     CommandLine,
     Help,
     Jobs,
@@ -33,6 +34,7 @@ impl KeyContext {
     pub fn section_name(self) -> &'static str {
         match self {
             Self::FileManager => "filemanager",
+            Self::Terminal => "terminal",
             Self::FileManagerXMap => "filemanager:xmap",
             Self::CommandLine => "commandline",
             Self::Help => "help",
@@ -69,6 +71,7 @@ impl KeyContext {
             .to_ascii_lowercase();
 
         match base.as_str() {
+            "terminal" => Some(Self::Terminal),
             "filemanager" | "panel" => Some(Self::FileManager),
             "commandline" | "command-line" | "shellprompt" => Some(Self::CommandLine),
             "help" => Some(Self::Help),
@@ -184,6 +187,8 @@ pub enum KeyCommand {
     EditSymlink,
     PanelInfo,
     PanelQuickView,
+    PanelTerminal,
+    RunInPane,
     EnterXMap,
     CursorLeft,
     CursorRight,
@@ -203,6 +208,7 @@ pub enum KeyCommand {
     CompareFiles,
     CompareDirectories,
     EditEntry,
+    EditInOtherPane,
     CdUp,
     QuickCd,
     Reread,
@@ -305,6 +311,8 @@ impl KeyCommand {
             "chown" | "changeown" => Self::Chown,
             "chownadvanced" | "advancedchown" => Self::AdvancedChown,
             "panelinfo" => Self::PanelInfo,
+            "panelterminal" => Self::PanelTerminal,
+            "runinpane" => Self::RunInPane,
             "panelquickview" | "quickview" => Self::PanelQuickView,
             "extendedkeymap" => Self::EnterXMap,
             "left" => Self::CursorLeft,
@@ -327,6 +335,7 @@ impl KeyCommand {
             "comparefiles" => Self::CompareFiles,
             "comparedirs" | "comparedirectories" => Self::CompareDirectories,
             "edit" => Self::EditEntry,
+            "editinotherpane" => Self::EditInOtherPane,
             "cdup" => Self::CdUp,
             "cdquick" | "quickcd" => Self::QuickCd,
             "reread" => Self::Reread,
@@ -572,8 +581,25 @@ impl Keymap {
             .and_then(|keys| keys.get(&chord))
     }
 
+    pub(crate) fn has_terminal_escape(&self) -> bool {
+        self.bindings
+            .get(&KeyContext::Terminal)
+            .is_some_and(|keys| {
+                keys.values()
+                    .any(|command| *command == KeyCommand::PanelOther)
+            })
+    }
+
     pub fn merge_from(&mut self, override_map: &Self) {
         for (context, bindings) in &override_map.bindings {
+            // Remapping the terminal escape must give the original key back
+            // to the program running in the pane.
+            if *context == KeyContext::Terminal {
+                if !override_map.has_terminal_escape() {
+                    continue;
+                }
+                self.bindings.remove(context);
+            }
             self.bindings
                 .entry(*context)
                 .or_default()

@@ -50,6 +50,7 @@ pub mod settings_io;
 pub mod slo;
 mod state_flow;
 mod temp_names;
+mod terminal_panes;
 mod tree;
 mod user_menu;
 pub mod vfs;
@@ -141,6 +142,7 @@ pub use settings::{
 pub use slo::{FOUNDATION_SLO, SloBudgets};
 #[cfg(test)]
 use std::sync::atomic::Ordering as AtomicOrdering;
+pub use terminal_panes::{TerminalId, TerminalLaunch, TerminalRequest};
 pub use tree::{
     TreeBuildResult, TreeEntry, TreeLoadState, TreeNavigationMode, TreeScanIssue, TreeScanSummary,
     TreeState,
@@ -200,6 +202,8 @@ pub enum AppCommand {
     SwapPanels,
     TogglePanels,
     ShowDirectorySizes,
+    OpenOtherTerminal,
+    RunInPane,
     SetOtherPanelView(PanelViewMode),
     Panel(ActivePanel, PanelCommand),
     Navigate(NavigationTarget, NavigationMotion),
@@ -240,6 +244,7 @@ pub enum AppCommand {
     CompareFiles,
     CompareDirectories,
     EditEntry,
+    EditInOtherPane,
     CdUp,
     OpenQuickCd,
     Reread,
@@ -308,6 +313,8 @@ pub enum AppCommand {
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum PanelCommand {
+    OpenTerminal,
+    CloseTerminal,
     ScrollQuickView(isize),
     OpenFtp,
     OpenShellLink,
@@ -335,6 +342,7 @@ pub enum PanelViewMode {
     Listing,
     QuickView,
     Info,
+    Terminal(TerminalId),
 }
 
 /// Visible rows of a listing; Brief mode shares the row offset across columns.
@@ -493,6 +501,9 @@ impl AppCommand {
             | Self::PanelizePresetRemove
             | Self::EnterXMap
             | Self::SwitchPanel
+            | Self::OpenOtherTerminal
+            | Self::RunInPane
+            | Self::Panel(_, PanelCommand::OpenTerminal | PanelCommand::CloseTerminal)
             | Self::SwapPanels
             | Self::TogglePanels
             | Self::ShowDirectorySizes
@@ -544,6 +555,7 @@ impl AppCommand {
             | Self::OpenEntry
             | Self::ViewEntry
             | Self::EditEntry
+            | Self::EditInOtherPane
             | Self::CdUp
             | Self::Reread
             | Self::FindResultsOpenEntry
@@ -702,7 +714,8 @@ pub struct MenuBarItem {
     pub end_x: u16,
 }
 
-const fn side_menu_entries(panel: ActivePanel) -> [MenuEntry; 16] {
+const SIDE_MENU_LEN: usize = 16 + 2 * cfg!(unix) as usize;
+const fn side_menu_entries(panel: ActivePanel) -> [MenuEntry; SIDE_MENU_LEN] {
     [
         MenuEntry::action(
             "File listing",
@@ -717,6 +730,16 @@ const fn side_menu_entries(panel: ActivePanel) -> [MenuEntry; 16] {
             "Info",
             "C-x i",
             AppCommand::Panel(panel, PanelCommand::SetView(PanelViewMode::Info)),
+        ),
+        #[cfg(unix)]
+        MenuEntry::action(
+            "Terminal",
+            AppCommand::Panel(panel, PanelCommand::OpenTerminal),
+        ),
+        #[cfg(unix)]
+        MenuEntry::action(
+            "Close terminal...",
+            AppCommand::Panel(panel, PanelCommand::CloseTerminal),
         ),
         MenuEntry::action("Tree", AppCommand::Panel(panel, PanelCommand::OpenTree)),
         MenuEntry::separator(),
@@ -763,14 +786,16 @@ const fn side_menu_entries(panel: ActivePanel) -> [MenuEntry; 16] {
     ]
 }
 
-const LEFT_SIDE_MENU_ENTRIES: [MenuEntry; 16] = side_menu_entries(ActivePanel::Left);
-const RIGHT_SIDE_MENU_ENTRIES: [MenuEntry; 16] = side_menu_entries(ActivePanel::Right);
+const LEFT_SIDE_MENU_ENTRIES: [MenuEntry; SIDE_MENU_LEN] = side_menu_entries(ActivePanel::Left);
+const RIGHT_SIDE_MENU_ENTRIES: [MenuEntry; SIDE_MENU_LEN] = side_menu_entries(ActivePanel::Right);
 
-const FILE_MENU_ENTRIES: [MenuEntry; 23] = [
+const FILE_MENU_ENTRIES: [MenuEntry; 23 + cfg!(unix) as usize] = [
     MenuEntry::action_with_shortcut("View", "F3", AppCommand::ViewEntry),
     MenuEntry::action("View file...", AppCommand::ViewFile),
     MenuEntry::action_with_shortcut("Filtered view", "M-!", AppCommand::FilteredView),
     MenuEntry::action_with_shortcut("Edit", "F4", AppCommand::EditEntry),
+    #[cfg(unix)]
+    MenuEntry::action("Edit in other pane", AppCommand::EditInOtherPane),
     MenuEntry::action_with_shortcut("Copy", "F5", AppCommand::Copy),
     MenuEntry::action_with_literal_shortcut("Chmod", "C-x c", AppCommand::Chmod),
     MenuEntry::action_with_literal_shortcut(
@@ -804,7 +829,7 @@ const FILE_MENU_ENTRIES: [MenuEntry; 23] = [
     MenuEntry::action_with_shortcut("Exit", "F10", AppCommand::Quit),
 ];
 
-const COMMAND_MENU_ENTRIES: [MenuEntry; 20] = [
+const COMMAND_MENU_ENTRIES: [MenuEntry; 20 + cfg!(unix) as usize] = [
     MenuEntry::action_with_shortcut("User menu", "F2", AppCommand::OpenUserMenu),
     MenuEntry::action("Directory tree", AppCommand::OpenTree),
     MenuEntry::action_with_literal_shortcut("Find file", "M-?", AppCommand::OpenFindDialog),
@@ -837,6 +862,8 @@ const COMMAND_MENU_ENTRIES: [MenuEntry; 20] = [
     MenuEntry::action_with_shortcut("Active VFS list", "C-x a", AppCommand::OpenActiveVfs),
     MenuEntry::action_with_literal_shortcut("Background jobs", "C-x j", AppCommand::OpenJobsScreen),
     MenuEntry::action_with_shortcut("Screen list", "M-`", AppCommand::OpenScreenList),
+    #[cfg(unix)]
+    MenuEntry::action("Run in pane...", AppCommand::RunInPane),
     MenuEntry::separator(),
     MenuEntry::action(
         "Edit extension file",
@@ -2229,6 +2256,11 @@ enum PendingDialogAction {
         targets: Vec<PathBuf>,
         origin: OperationOrigin,
     },
+    RunInPane {
+        panel: ActivePanel,
+        cwd: PathBuf,
+    },
+    CloseTerminal(TerminalId),
     ConfirmQuit,
     Mkdir {
         base_dir: PathBuf,
@@ -2402,6 +2434,12 @@ enum ExecuteSelectionResult {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EditorTarget {
+    Foreground,
+    OtherPane,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum EditSelectionResult {
     OpenedExternal,
     NoEditorResolved,
@@ -2423,6 +2461,7 @@ impl KeybindingHints {
         let contexts = [
             KeyContext::FileManager,
             KeyContext::FileManagerXMap,
+            KeyContext::Terminal,
             KeyContext::CommandLine,
             KeyContext::Help,
             KeyContext::Jobs,
@@ -2522,6 +2561,7 @@ pub struct AppState {
     pending_external_action_requests: Vec<ExternalActionRequest>,
     pub panels: [PanelState; 2],
     pub active_panel: ActivePanel,
+    terminals: terminal_panes::TerminalPanes,
     panel_views: [PanelViewMode; 2],
     panel_listing_formats: [PanelListingFormat; 2],
     quick_views: [QuickViewState; 2],

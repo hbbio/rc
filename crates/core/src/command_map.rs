@@ -3,6 +3,9 @@ use crate::{AppCommand, NavigationMotion, NavigationTarget};
 
 impl AppCommand {
     pub fn from_key_command(context: KeyContext, key_command: &KeyCommand) -> Option<Self> {
+        if context == KeyContext::Terminal {
+            return (*key_command == KeyCommand::PanelOther).then_some(Self::SwitchPanel);
+        }
         if let Some(command) = navigation_command(context, key_command) {
             return Some(command);
         }
@@ -88,6 +91,12 @@ impl AppCommand {
             (KeyContext::FileManager, KeyCommand::ShowDirectorySizes) => {
                 Some(Self::ShowDirectorySizes)
             }
+            (KeyContext::FileManager | KeyContext::FileManagerXMap, KeyCommand::RunInPane) => {
+                Some(Self::RunInPane)
+            }
+            (KeyContext::FileManager | KeyContext::FileManagerXMap, KeyCommand::PanelTerminal) => {
+                Some(Self::OpenOtherTerminal)
+            }
             (KeyContext::FileManagerXMap, KeyCommand::PanelInfo) => {
                 Some(Self::SetOtherPanelView(crate::PanelViewMode::Info))
             }
@@ -151,6 +160,7 @@ impl AppCommand {
             (KeyContext::FileManager | KeyContext::CommandLine, KeyCommand::OpenCommandHistory) => {
                 Some(Self::OpenCommandHistory)
             }
+            (KeyContext::FileManager, KeyCommand::EditInOtherPane) => Some(Self::EditInOtherPane),
             (KeyContext::FileManager, KeyCommand::EditEntry) => Some(Self::EditEntry),
             (KeyContext::FileManager, KeyCommand::CdUp) => Some(Self::CdUp),
             (KeyContext::FileManager, KeyCommand::QuickCd) => Some(Self::OpenQuickCd),
