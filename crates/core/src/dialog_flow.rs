@@ -300,7 +300,7 @@ impl AppState {
             DialogState::confirm(
                 "Quit",
                 if self.has_terminals() {
-                    "Exit rc and stop all terminal panes, including hidden ones?"
+                    "Quit and stop all terminal panes, even hidden ones?"
                 } else {
                     "Exit rc?"
                 },

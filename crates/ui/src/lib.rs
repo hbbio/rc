@@ -2048,6 +2048,7 @@ fn render_dialog(
             frame.render_widget(
                 Paragraph::new(confirm.message.as_str())
                     .style(skin.style("dialog", "_default_"))
+                    .wrap(Wrap { trim: false })
                     .alignment(Alignment::Center),
                 layout[0],
             );
@@ -4039,6 +4040,25 @@ mod tests {
             tagged.patch(skin.style("core", "markselect"))
         );
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn quit_warning_includes_hidden_terminal_panes_on_narrow_screens() {
+        let mut app = AppState::new(env::current_dir().unwrap()).unwrap();
+        app.terminal_started(ActivePanel::Right, "Shell").unwrap();
+        app.apply(AppCommand::Panel(
+            ActivePanel::Right,
+            PanelCommand::SetView(PanelViewMode::Listing),
+        ))
+        .unwrap();
+        app.apply(AppCommand::Quit).unwrap();
+
+        for width in [80, 40] {
+            let frame = render_to_text(&app, width, 24);
+            assert!(frame.contains("terminal panes"), "{frame}");
+            assert!(frame.contains("hidden ones?"), "{frame}");
+            assert!(frame.contains("[ Cancel ]"), "{frame}");
+        }
     }
 
     #[test]

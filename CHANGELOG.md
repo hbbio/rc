@@ -18,7 +18,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - On Unix, open an independent terminal from either side menu or use
   `Ctrl+X b` for the other panel. Press `Ctrl+]` to return to files and
   `Tab` to focus the running program again. Each pane keeps its session
-  running when hidden. `Ctrl+O` still opens the separate full-screen shell.
+  running when hidden. Quitting prompts you to stop all panes, including
+  hidden ones. `Ctrl+O` still opens the separate full-screen shell.
 - **File → Edit in other pane** opens the selected local file in a terminal
   editor beside the file listing. F4 keeps its existing behavior.
 - **Command → Run in pane** (`Ctrl+X w`) starts an interactive program
