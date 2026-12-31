@@ -170,6 +170,8 @@ fn netrc_must_be_private_and_is_only_supplied_through_stdin() {
     assert!(arguments.contains("--netrc-file\n/dev/stdin\n"));
     assert!(arguments.contains("--ssl-reqd\n"));
     assert!(arguments.starts_with("--disable\n"));
+    assert!(!arguments.lines().any(|arg| arg == "--ftp-pasv"));
+    assert!(arguments.contains("--ftp-skip-pasv-ip\n"));
     mount.close();
     fs::write(
         &program,

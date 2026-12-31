@@ -31,6 +31,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Closing a terminal or finishing a file operation while **External panelize**
   is running now refreshes file metadata after the command finishes, without
   running the command twice.
+- FTP and FTPS links work again with macOS versions of `curl` that reject
+  the optional `--ftp-pasv` flag.
 
 ### Security
 

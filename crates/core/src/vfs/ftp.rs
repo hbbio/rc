@@ -207,7 +207,8 @@ impl FtpBackend {
             "30",
             "--ftp-method",
             "singlecwd",
-            "--ftp-pasv",
+            // With curlrc disabled, passive mode is already the default.
+            // Some macOS builds reject the redundant --ftp-pasv option.
             "--ftp-skip-pasv-ip",
             "--proxy",
             "",
