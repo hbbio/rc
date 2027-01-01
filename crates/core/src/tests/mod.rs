@@ -1051,55 +1051,43 @@ fn completed_panel_mkdir_cannot_override_newer_navigation_in_the_same_panel() {
 }
 
 #[test]
-fn rename_dialog_queues_rename_job() {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("time should be monotonic")
-        .as_nanos();
-    let root = env::temp_dir().join(format!("rc-rename-dialog-{stamp}"));
-    fs::create_dir_all(&root).expect("must create temp root");
-    let source = root.join("before.txt");
-    fs::write(&source, "before").expect("must create source file");
-
-    let mut app = app_with_loaded_panels(root.clone());
-    let source_index = app
+fn rename_in_place_key_and_menu_use_the_same_overwrite_policy() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("before.txt");
+    let existing = root.path().join("after.txt");
+    fs::write(&source, "before").unwrap();
+    fs::write(&existing, "after").unwrap();
+    let mut app = app_with_loaded_panels(root.path().to_owned());
+    app.panels[1].cwd = root.path().join("other");
+    app.settings_mut().confirmation.confirm_overwrite = false;
+    app.set_overwrite_policy(OverwritePolicy::Skip);
+    app.active_panel_mut().cursor = app
         .active_panel()
         .entries
         .iter()
         .position(|entry| entry.path == source)
-        .expect("source entry should be visible");
-    app.active_panel_mut().cursor = source_index;
+        .unwrap();
 
-    app.apply(AppCommand::OpenConfirmDialog)
-        .expect("rename dialog should open");
-    for _ in 0.."before.txt".len() {
-        app.apply(AppCommand::DialogBackspace)
-            .expect("rename input should accept backspace");
+    let menu = FILE_MENU_ENTRIES
+        .iter()
+        .find(|e| e.label == "Rename in place")
+        .unwrap();
+    let map = Keymap::parse("[filemanager]\nRenameInPlace = f2").unwrap();
+    let key = map
+        .resolve(KeyContext::FileManager, KeyChord::new(KeyCode::F(2)))
+        .unwrap();
+    assert_eq!(
+        AppCommand::from_key_command(KeyContext::FileManager, key),
+        Some(menu.command)
+    );
+    app.apply(menu.command).unwrap();
+    for ch in "after".chars() {
+        app.apply(AppCommand::DialogInputChar(ch)).unwrap();
     }
-    for ch in "after.txt".chars() {
-        app.apply(AppCommand::DialogInputChar(ch))
-            .expect("rename input should accept typing");
-    }
-    app.apply(AppCommand::DialogAccept)
-        .expect("rename dialog should submit");
-
-    let pending = app.take_pending_worker_commands();
-    assert_eq!(pending.len(), 1, "rename should enqueue one worker command");
-    match &pending[0] {
-        WorkerCommand::Run(job) => match &job.request {
-            JobRequest::Rename {
-                source,
-                destination,
-            } => {
-                assert_eq!(source, &root.join("before.txt"));
-                assert_eq!(destination, &root.join("after.txt"));
-            }
-            _ => panic!("expected rename request"),
-        },
-        _ => panic!("expected worker run command"),
-    }
-
-    fs::remove_dir_all(&root).expect("must remove temp root");
+    app.apply(AppCommand::DialogAccept).unwrap();
+    drain_background(&mut app);
+    assert_eq!(fs::read(source).unwrap(), b"before");
+    assert_eq!(fs::read(existing).unwrap(), b"after");
 }
 
 #[test]

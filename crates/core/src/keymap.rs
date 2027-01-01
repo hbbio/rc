@@ -360,7 +360,7 @@ impl KeyCommand {
             "addhotlist" | "hotlistadd" => Self::AddHotlist,
             "edithotlist" | "hotlistedit" => Self::EditHotlist,
             "removehotlist" | "hotlistremove" | "deletehotlist" => Self::RemoveHotlist,
-            "openconfirmdialog" | "democonfirmdialog" => Self::OpenConfirmDialog,
+            "renameinplace" | "openconfirmdialog" | "democonfirmdialog" => Self::OpenConfirmDialog,
             "openinputdialog" | "demoinputdialog" | "makedir" | "mkdir" => Self::OpenInputDialog,
             "openlistboxdialog" | "demolistboxdialog" => Self::OpenListboxDialog,
             "openskindialog" | "skin" | "skins" => Self::OpenSkinDialog,
