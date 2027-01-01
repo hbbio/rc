@@ -35,18 +35,19 @@ Use '-P FILE' ('--printwd FILE') to make 'rc' write the active panel's directory
 
 ```bash
 rc() {
-    local file dir
+    local file dir ret=0
     file="$(mktemp)" || return
-    command rc --printwd "$file" "$@"
-    IFS= read -r -d '' dir < "$file"
+    command rc --printwd "$file" "$@" || ret=$?
+    LC_ALL=C IFS= read -r -d '' dir < "$file" || true
     rm -f -- "$file"
     if [ -n "$dir" ]; then
         cd -- "$dir"
     fi
+    return "$ret"
 }
 ```
 
-The behavior can be turned ff in Option > Configuration > "Chenge directory on exit". Without the shell function, this option does not change your shell's directory. 
+The behavior can be turned off in Options > Configuration > "Change directory on exit". Without the shell function, this option does not change your shell's directory. 
 
 ## Current scope
 

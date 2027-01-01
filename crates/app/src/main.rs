@@ -228,7 +228,9 @@ fn main() -> Result<()> {
 }
 
 fn write_last_directory(file: &Path, directory: &Path) -> Result<()> {
-    fs::write(file, directory.as_os_str().as_encoded_bytes())
+    let mut bytes = directory.as_os_str().as_encoded_bytes().to_vec();
+    bytes.push(0);
+    fs::write(file, bytes)
         .with_context(|| format!("failed to write directory to '{}'", file.display()))
 }
 
