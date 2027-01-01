@@ -84,6 +84,11 @@ impl AppState {
                     SettingsEntryAction::ToggleMacosOptionSymbols,
                 ),
                 SettingsEntry::new(
+                    "Change directory on exit",
+                    bool_label(self.settings.configuration.change_directory_on_exit),
+                    SettingsEntryAction::ToggleChangeDirectoryOnExit,
+                ),
+                SettingsEntry::new(
                     "Keymap override",
                     self.settings
                         .configuration
@@ -347,6 +352,17 @@ impl AppState {
                 self.set_status(format!(
                     "macOS Option-symbol compatibility: {}",
                     bool_label(self.settings.configuration.macos_option_symbols)
+                ));
+            }
+            SettingsEntryAction::ToggleChangeDirectoryOnExit => {
+                self.settings
+                    .configuration
+                    .change_directory_on_exit
+                    .toggle();
+                self.settings.mark_dirty();
+                self.set_status(format!(
+                    "Change directory on exit: {}",
+                    bool_label(self.settings.configuration.change_directory_on_exit)
                 ));
             }
             SettingsEntryAction::ToggleLayoutShowMenuBar => {

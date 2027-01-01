@@ -69,6 +69,7 @@ impl Settings {
 pub struct ConfigurationSettings {
     pub default_overwrite_policy: OverwritePolicy,
     pub macos_option_symbols: bool,
+    pub change_directory_on_exit: bool,
     pub editor_command: Option<String>,
     pub hotlist: Vec<HotlistEntry>,
     pub panelize_presets: Vec<PanelizePreset>,
@@ -132,6 +133,7 @@ impl Default for ConfigurationSettings {
         Self {
             default_overwrite_policy: OverwritePolicy::Skip,
             macos_option_symbols: cfg!(target_os = "macos"),
+            change_directory_on_exit: true,
             editor_command: None,
             hotlist: Vec::new(),
             panelize_presets: DEFAULT_PANELIZE_PRESETS
